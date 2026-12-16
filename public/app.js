@@ -56,7 +56,6 @@ const els = {
   btnFit: document.getElementById("btn-fit"),
   btnSound: document.getElementById("btn-sound"),
   btnCast: document.getElementById("btn-cast"),
-  btnDemo: document.getElementById("btn-demo"),
   castModal: document.getElementById("cast-modal"),
   castGrid: document.getElementById("cast-grid"),
   btnCastStress: document.getElementById("btn-cast-stress"),
@@ -201,6 +200,9 @@ function renderTopbar(snap) {
   els.metricRunning.textContent = String(st.runningTotal ?? 0);
   els.metricMeeseeks.textContent = String(st.runningMeeseeks ?? st.meeseeksCount ?? 0);
   els.metricTotal.textContent = String(st.mainChats ?? 0);
+  if (els.btnDispatch) {
+    els.btnDispatch.hidden = state.mode !== "demo" && !snap.rpcConnected;
+  }
   if (state.mode === "demo") {
     els.metricLink.textContent = "Multiverse simulation";
   } else if (snap.providers) {
@@ -304,12 +306,16 @@ function renderRosterTab(snap) {
   `;
 
   if (list.length === 0) {
+    const emptyMsg =
+      counts.all === 0
+        ? "Watching ~/.gemini/antigravity, ~/.codex, and ~/.claude automatically — start an agent in Gemini, Codex, or Claude Code and it will portal in here live."
+        : "No agents match this filter right now. Try switching back to All.";
     els.drawerBody.innerHTML = `
       <div class="roster-header-bar">
         <h2 class="section-title">Citadel Roster (0)</h2>
       </div>
       ${providerBar}
-      <p class="inspector-empty">No agents match this filter right now. Try switching to All or launch a new portal.</p>
+      <p class="inspector-empty">${emptyMsg}</p>
     `;
     bindRosterProviderButtons();
     return;
@@ -879,6 +885,7 @@ function connectLive() {
 
 let lastRetry = 0;
 function checkStream() {
+  if (state.mode === "demo") return;
   const now = Date.now();
   if (Math.abs(now - lastFrame) < 10_000 || now - lastRetry < 5000) return;
   lastRetry = now;
@@ -1164,66 +1171,38 @@ function createDemoSnapshot() {
   };
 }
 
-function toggleDemoMode() {
+function startDemoMode() {
   closeKillModal();
-  if (state.mode === "live") {
-    state.mode = "demo";
-    els.btnDemo.setAttribute("aria-pressed", "true");
-    clearInterval(state.demoTimer);
-    state.demoSnapshot = createDemoSnapshot();
-    if (
-      state.selectedId &&
-      !state.demoSnapshot.agents.some((a) => a.id === state.selectedId)
-    ) {
-      state.selectedId = null;
-      world.setSelectedAgent(null);
-    }
-    applySnapshot(state.demoSnapshot);
-    els.roomSelect.value = "all";
-    world.fitWorld();
-    showToast("Multiverse Chaos Simulation active (click again for live chats).");
+  state.mode = "demo";
+  clearInterval(state.demoTimer);
+  state.demoSnapshot = createDemoSnapshot();
+  applySnapshot(state.demoSnapshot);
+  els.roomSelect.value = "all";
+  world.fitWorld();
 
-    const activeRooms = ["garage", "bunker", "war_room", "archives", "portal_nexus"];
-    const demoLines = {
-      garage: "Refactoring plasma renderer",
-      bunker: "Terminal: Running integration tests",
-      war_room: "Planning next sprint milestone",
-      archives: "Reading Unreal engine docs",
-      portal_nexus: "Coordinating Meeseeks squad",
-    };
+  const activeRooms = ["garage", "bunker", "war_room", "archives", "portal_nexus"];
+  const demoLines = {
+    garage: "Refactoring plasma renderer",
+    bunker: "Terminal: Running integration tests",
+    war_room: "Planning next sprint milestone",
+    archives: "Reading multiverse API docs",
+    portal_nexus: "Coordinating Meeseeks squad",
+  };
 
-    state.demoTimer = setInterval(() => {
-      if (!state.demoSnapshot) return;
-      const runners = state.demoSnapshot.agents.filter((a) => a.isRunning);
-      const pick = runners[Math.floor(Math.random() * runners.length)];
-      if (pick) {
-        const nextRoom = activeRooms[Math.floor(Math.random() * activeRooms.length)];
-        pick.room = nextRoom;
-        pick.bubbleText = demoLines[nextRoom];
-        pick.updateTime = new Date().toISOString();
-        pick.tokens.total += 1200;
-        state.demoSnapshot.stats.totalRecentTokens += 1200;
-        applySnapshot(state.demoSnapshot);
-      }
-    }, 3600);
-  } else {
-    state.mode = "live";
-    els.btnDemo.setAttribute("aria-pressed", "false");
-    clearInterval(state.demoTimer);
-    state.demoTimer = null;
-    if (
-      state.selectedId &&
-      !(state.liveSnapshot?.agents || []).some((a) => a.id === state.selectedId)
-    ) {
-      state.selectedId = null;
-      world.setSelectedAgent(null);
+  state.demoTimer = setInterval(() => {
+    if (!state.demoSnapshot) return;
+    const runners = state.demoSnapshot.agents.filter((a) => a.isRunning);
+    const pick = runners[Math.floor(Math.random() * runners.length)];
+    if (pick) {
+      const nextRoom = activeRooms[Math.floor(Math.random() * activeRooms.length)];
+      pick.room = nextRoom;
+      pick.bubbleText = demoLines[nextRoom];
+      pick.updateTime = new Date().toISOString();
+      pick.tokens.total += 1200;
+      state.demoSnapshot.stats.totalRecentTokens += 1200;
+      applySnapshot(state.demoSnapshot);
     }
-    if (state.liveSnapshot) applySnapshot(state.liveSnapshot);
-    else renderDrawer();
-    els.roomSelect.value = "all";
-    world.fitWorld();
-    showToast("Returned to live Dimension C-137 conversations.");
-  }
+  }, 3600);
 }
 
 // --- Wire up UI Controls ---
@@ -1352,7 +1331,6 @@ els.btnCastStress?.addEventListener("click", () => {
   renderCastGallery();
 });
 
-els.btnDemo.addEventListener("click", toggleDemoMode);
 els.btnDrawer.addEventListener("click", () => toggleDrawer());
 
 els.btnRefresh.addEventListener("click", async () => {
@@ -1457,7 +1435,7 @@ window.addEventListener("keydown", (e) => {
     world.fitWorld();
   }
   if (e.key === "m" || e.key === "M") els.btnSound.click();
-  if (e.key === "n" || e.key === "N") {
+  if ((e.key === "n" || e.key === "N") && els.btnDispatch && !els.btnDispatch.hidden) {
     e.preventDefault();
     openDispatchModal();
   }
@@ -1504,4 +1482,8 @@ unsubSpritesReady = onSpritesReady(() => {
   }
 });
 
-connectLive();
+if (new URLSearchParams(window.location.search).get("demo") === "1") {
+  startDemoMode();
+} else {
+  connectLive();
+}

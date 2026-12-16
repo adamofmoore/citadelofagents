@@ -1,7 +1,13 @@
 // Local telemetry only. Never select titles, prompts, item_json, or rollouts.
-import { DatabaseSync } from "node:sqlite";
 import { homedir } from "node:os";
 import path from "node:path";
+
+let DatabaseSync = null;
+try {
+  ({ DatabaseSync } = await import("node:sqlite"));
+} catch {
+  DatabaseSync = null;
+}
 
 const HOME = process.env.CODEX_HOME || path.join(homedir(), ".codex");
 const RECENT = 120_000;
@@ -80,6 +86,9 @@ function collect(state, history, now) {
 // Reopen read-only handles on every tick so database replacement or a short
 // lock never requires a restart. A missing source is distinct from zero agents.
 export function readCodex(home = HOME, now = Date.now()) {
+  if (!DatabaseSync) {
+    return { connected: false, agents: [], sampledAt: now };
+  }
   let state, history;
   try {
     const open = name => new DatabaseSync(path.join(home, name), { readOnly: true, timeout: 40 });

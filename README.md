@@ -21,7 +21,7 @@
 - **Live Subagent Tethers & Portrait Avatars** — Glowing cyan energy tethers connect active subagents (Mr. Meeseeks & Butter Bot) to their parent orchestrator, while face-cropped character portraits populate the Roster, Portal Scanner, and interactive **Cast** gallery modal.
 - **Portal Scanner & Mission Checklists** — Inspect live focus text, transcript step counts, recent token usage, active task checklists, spawned subagents, and recent tool activity from the collapsible side panel.
 - **Safe Idle Session Cleanup** — Archive/dismiss or permanently delete idle sessions across Gemini, Codex, and Claude (with live active-state guards so running agents can never be accidentally terminated).
-- **Portal Gun Dispatch & Multiverse Simulation** — Launch new Antigravity conversations directly from the HUD, or toggle **Simulate chaos** for a self-contained demo mode with zero local session data required.
+- **Portal Gun Dispatch** — Launch new Antigravity conversations directly from the HUD without leaving the Citadel floorplan.
 - **Zero External Dependencies** — Pure Node.js (`>= 22.5`, built-in `http`, `fs`, `node:sqlite`) and vanilla HTML5 Canvas 2D + Web Audio synth SFX.
 
 ---
@@ -65,7 +65,7 @@ npm start
 
 Then open **http://127.0.0.1:4242** in your browser.
 
-> **Demo Mode:** Click **Simulate chaos** in the top bar at any time to populate the Citadel with simulated multi-provider agents, portals, and Meeseeks subagents without touching any local sessions.
+> **Preview Mode:** Open `http://127.0.0.1:4242/?demo=1` to preview the Citadel with simulated multi-provider agents, portals, and Meeseeks subagents without touching any local sessions.
 
 ---
 
@@ -117,7 +117,7 @@ citadelofagents/
 └── public/
     ├── index.html       # HUD layout, modals, and canvas stage
     ├── styles.css       # Dark-mode Citadel theme & responsive inspector drawer
-    ├── app.js           # SSE client, Roster/Scanner/Feed UI, & Demo mode
+    ├── app.js           # SSE client, Roster/Scanner/Feed UI, & Cast modal
     ├── world.js         # 2.5D floorplan renderer, pathfinding, camera, & VFX
     ├── sprites.js       # 1:1 cel-animation sprite loader, portals, & portrait avatars
     ├── sprites/         # 20 transparent WebP character & hero prop sprites
@@ -140,7 +140,7 @@ node --test codex.test.mjs providers.test.mjs
 ## Security & Privacy
 
 - **Loopback-only by design:** The server refuses non-loopback bind addresses and checks `Host`, `Origin`, `Referer`, and `Sec-Fetch-Site` on mutating `POST` requests.
-- **Read-only telemetry:** Codex SQLite inspection opens databases read-only without reading prompt bodies, and screenshots in this repository are captured solely from **Simulate chaos** demo mode.
+- **Read-only telemetry:** Codex SQLite inspection opens databases read-only without reading prompt bodies, and screenshots in this repository are captured solely from `?demo=1` preview mode.
 - **No external runtime dependencies:** Zero third-party packages to audit or update.
 
 ---

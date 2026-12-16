@@ -206,6 +206,10 @@ textarea {
   white-space: nowrap;
 }
 
+.btn-primary[hidden] {
+  display: none;
+}
+
 .btn-primary:hover {
   background: #92ff5e;
   transform: translateY(-1px);
@@ -1070,7 +1074,6 @@ textarea {
   }
 
   .topbar-controls .segmented,
-  #btn-demo,
   #btn-sound {
     display: none;
   }
