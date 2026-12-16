@@ -196,9 +196,12 @@ function applySnapshot(snap) {
 
 function renderTopbar(snap) {
   const st = snap.stats || {};
-  els.metricRunning.textContent = String(st.runningTotal ?? 0);
+  const runningTotal = Number(st.runningTotal) || 0;
+  els.metricRunning.textContent = String(runningTotal);
   els.metricMeeseeks.textContent = String(st.runningMeeseeks ?? st.meeseeksCount ?? 0);
   els.metricTotal.textContent = String(st.mainChats ?? 0);
+  document.title =
+    runningTotal > 0 ? `(${runningTotal}) Citadel of Agents` : "Citadel of Agents";
   if (els.btnDispatch) {
     els.btnDispatch.hidden = state.mode !== "demo" && !snap.rpcConnected;
   }

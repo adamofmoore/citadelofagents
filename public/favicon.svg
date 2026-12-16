@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#13251e" />
+      <stop offset="100%" stop-color="#080c13" />
+    </radialGradient>
+    <radialGradient id="portalGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#faffd6" />
+      <stop offset="28%" stop-color="#b8ff4d" />
+      <stop offset="62%" stop-color="#3cd942" />
+      <stop offset="92%" stop-color="#118038" />
+      <stop offset="100%" stop-color="#0a5426" />
+    </radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#bg)" />
+  <circle cx="32" cy="32" r="27" fill="#39d353" opacity="0.22" />
+  <path
+    d="M32 6 C40 5, 48 9, 53 16 C58 23, 59 33, 55 42 C51 50, 43 57, 33 58 C23 59, 13 54, 9 45 C5 36, 6 24, 12 16 C17 9, 24 7, 32 6 Z"
+    fill="url(#portalGlow)"
+    stroke="#0a2e18"
+    stroke-width="2"
+  />
+  <path
+    d="M17 26 C21 15, 36 12, 45 19 C52 25, 51 39, 42 46 C33 52, 19 49, 16 39 C14 32, 19 23, 28 22 C35 21, 41 26, 40 33 C39 39, 32 42, 27 39"
+    fill="none"
+    stroke="#0b5c29"
+    stroke-width="3.2"
+    stroke-linecap="round"
+  />
+  <path
+    d="M23 19 C31 15, 43 19, 46 29"
+    fill="none"
+    stroke="#e9ff9e"
+    stroke-width="2.4"
+    stroke-linecap="round"
+    opacity="0.85"
+  />
+  <path
+    d="M41 44 C33 49, 22 45, 19 36"
+    fill="none"
+    stroke="#e9ff9e"
+    stroke-width="2.2"
+    stroke-linecap="round"
+    opacity="0.8"
+  />
+  <circle cx="32" cy="32" r="6.5" fill="#faffd6" />
+  <circle cx="9" cy="14" r="2.4" fill="#78f542" />
+  <circle cx="55" cy="12" r="2.0" fill="#a3ff3b" />
+  <circle cx="55" cy="51" r="2.3" fill="#4de644" />
+  <circle cx="10" cy="52" r="1.9" fill="#78f542" />
+</svg>
