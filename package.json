@@ -1,0 +1,28 @@
+{
+  "name": "citadel-of-agents",
+  "version": "1.0.0",
+  "description": "Local 2.5D Rick & Morty orchestrator dashboard for Gemini (Antigravity), Codex, and Claude Code agents.",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test codex.test.mjs providers.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/adamofmoore/citadelofagents.git"
+  },
+  "keywords": [
+    "ai-agents",
+    "orchestrator",
+    "dashboard",
+    "antigravity",
+    "codex",
+    "claude-code",
+    "rick-and-morty"
+  ],
+  "license": "MIT"
+}

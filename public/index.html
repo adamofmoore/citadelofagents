@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Citadel of Agents | Multiverse Orchestrator</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css?v=multi-kill-2" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <svg class="brand-portal-icon" viewBox="0 0 36 36" aria-hidden="true">
+          <defs>
+            <radialGradient id="pg" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#ecffb8" />
+              <stop offset="50%" stop-color="#78f542" />
+              <stop offset="100%" stop-color="#15803d" />
+            </radialGradient>
+          </defs>
+          <ellipse cx="18" cy="18" rx="16" ry="15" fill="url(#pg)" />
+          <path
+            d="M10 17c2-5 10-7 14-3 3 3 2 9-3 11-5 2-10-1-10-5 0-3 3-5 6-4"
+            fill="none"
+            stroke="#0b3b1e"
+            stroke-width="2.2"
+            stroke-linecap="round"
+          />
+        </svg>
+        <h1 class="brand-title">Citadel of Agents</h1>
+      </div>
+
+      <div class="topbar-metrics" aria-label="Citadel telemetry">
+        <div class="metric-pair">
+          <span class="metric-value running" id="metric-running">0</span>
+          <span>Active</span>
+        </div>
+        <div class="metric-pair">
+          <span class="metric-value meeseeks" id="metric-meeseeks">0</span>
+          <span>Active Meeseeks</span>
+        </div>
+        <div class="metric-pair">
+          <span class="metric-value" id="metric-total">0</span>
+          <span>Chats</span>
+        </div>
+        <div class="metric-pair">
+          <span id="metric-link">Syncing portals...</span>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <div class="segmented" role="group" aria-label="Filter agents">
+          <button type="button" class="segmented-item" data-filter="all" aria-pressed="true">All</button>
+          <button type="button" class="segmented-item" data-filter="running" aria-pressed="false">Running</button>
+          <button type="button" class="segmented-item" data-filter="meeseeks" aria-pressed="false">Meeseeks</button>
+        </div>
+
+        <button type="button" class="icon-toggle" id="btn-demo" aria-pressed="false">Simulate chaos</button>
+        <button type="button" class="icon-toggle" id="btn-sound" aria-pressed="false">SFX muted</button>
+        <button type="button" class="icon-toggle" id="btn-drawer" aria-pressed="true">Panel</button>
+        <button type="button" class="btn-primary" id="btn-dispatch">Open portal</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="stage-wrap" aria-label="Interactive Citadel floorplan">
+        <canvas id="citadel-canvas"></canvas>
+
+        <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+        <div class="stage-dock">
+          <select class="room-select" id="room-select" aria-label="Jump to Citadel room">
+            <option value="all">Full Citadel view</option>
+            <option value="garage">Rick's Garage Lab</option>
+            <option value="war_room">Citadel War Room</option>
+            <option value="archives">Microverse Archives</option>
+            <option value="portal_nexus">Portal Nexus</option>
+            <option value="bunker">Terminal Bunker</option>
+            <option value="arcade">Blips &amp; Chitz Lounge</option>
+            <option value="quarantine">Anatomy Park Quarantine</option>
+          </select>
+          <button type="button" class="dock-action" id="btn-fit">Fit map</button>
+          <button type="button" class="dock-action" id="btn-refresh">Sync now</button>
+        </div>
+      </section>
+
+      <aside class="drawer" id="drawer" aria-label="Agent roster and inspector">
+        <div class="drawer-header">
+          <div class="segmented drawer-tabs" role="group" aria-label="Inspector views">
+            <button type="button" class="segmented-item" data-tab="roster" aria-pressed="true">Roster</button>
+            <button type="button" class="segmented-item" data-tab="inspector" aria-pressed="false">Scanner</button>
+            <button type="button" class="segmented-item" data-tab="feed" aria-pressed="false">Feed</button>
+          </div>
+        </div>
+        <div class="drawer-body" id="drawer-body"></div>
+      </aside>
+    </main>
+
+    <div class="modal-backdrop" id="dispatch-modal" hidden>
+      <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="dispatch-heading">
+        <div class="modal-head">
+          <h2 class="modal-title" id="dispatch-heading">Portal Gun Dispatch</h2>
+          <button type="button" class="dock-action" id="btn-close-modal" aria-label="Close">Close</button>
+        </div>
+        <form id="dispatch-form">
+          <div class="field">
+            <label for="dispatch-title">Mission title</label>
+            <input id="dispatch-title" type="text" placeholder="e.g. Fix bike suspension wobble" maxlength="80" />
+          </div>
+          <div class="field">
+            <label for="dispatch-model">Model tier</label>
+            <select id="dispatch-model">
+              <option value="pro">Pro (High reasoning)</option>
+              <option value="flash">Flash (Fast worker)</option>
+              <option value="flash_lite">Flash Lite (Quick lookup)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="dispatch-prompt">Initial prompt (optional)</label>
+            <textarea id="dispatch-prompt" rows="4" maxlength="16000" placeholder="Give this Rick a mission to run in a new conversation..."></textarea>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="action-link" id="btn-cancel-modal">Cancel</button>
+            <button type="submit" class="btn-primary" id="dispatch-submit">Open portal</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="modal-backdrop" id="kill-modal" hidden>
+      <div class="modal-panel modal-danger" role="dialog" aria-modal="true" aria-labelledby="kill-heading">
+        <div class="modal-head">
+          <h2 class="modal-title danger" id="kill-heading">Delete Idle Agent?</h2>
+          <button type="button" class="dock-action" id="btn-close-kill" aria-label="Close">Close</button>
+        </div>
+        <div class="kill-summary">
+          <span class="provider-badge" id="kill-provider-badge">Gemini</span>
+          <strong class="kill-agent-title" id="kill-agent-title">Agent</strong>
+        </div>
+        <p class="kill-warning" id="kill-warning-text">
+          This permanently deletes this idle session and cannot be undone.
+        </p>
+        <div class="modal-footer">
+          <button type="button" class="action-link" id="btn-cancel-kill">Cancel</button>
+          <button type="button" class="action-link" id="btn-archive-instead">Archive instead</button>
+          <button type="button" class="btn-danger" id="btn-confirm-kill">Delete permanently</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/app.js?v=multi-kill-3"></script>
+  </body>
+</html>

@@ -1,0 +1,143 @@
+# Citadel of Agents
+
+> A local 2.5D Rick & Morty orchestrator dashboard that brings your live **Gemini (Antigravity)**, **Codex**, and **Claude Code** agents, subagents (Mr. Meeseeks), tool calls, and mission checklists into one interactive Citadel floorplan.
+
+![Citadel of Agents — Full Multiverse Floorplan and Live Roster](docs/screenshots/citadel-overview.png)
+
+---
+
+## Highlights
+
+- **Multi-Provider Live Discovery** — Tracks active and recent idle agents across **Gemini (Antigravity)**, **Codex** (`~/.codex/state_5.sqlite` & `thread_history_1.sqlite`), and **Claude Code** (`~/.claude/projects/`), all streamed in real time over Server-Sent Events (SSE).
+- **Interactive 2.5D Citadel Floorplan** — Agents automatically portal and walk between **7 themed rooms** based on their live tool calls:
+  - **Rick's Garage Lab** — File edits & code authoring (`edit_file`, `write_file`, `apply_patch`)
+  - **Citadel War Room** — Planning, checklists, & strategy (`update_steps`, `update_focus`, `update_plan`)
+  - **Microverse Archives** — Reading files, searching codebases, & web research (`read_file`, `grep`, `search_web`)
+  - **Terminal Bunker** — Shell commands, builds, & test runs (`run_command`, `bash`, `exec_command`)
+  - **Portal Nexus** — Subagent orchestration & Meeseeks swarms (`invoke_subagent`, `swarm`, `spawn_agent`)
+  - **Blips & Chitz Lounge** — Idle & completed sessions hanging out by the arcade cabinets
+  - **Anatomy Park Quarantine** — Error states & cancelling runs
+- **Live Subagent Tethers** — Glowing cyan energy tethers connect active subagents (Mr. Meeseeks & Butter Bot) directly to their parent orchestrator.
+- **Portal Scanner & Mission Checklists** — Inspect live focus text, transcript step counts, recent token usage, active task checklists, spawned subagents, and recent tool activity from the collapsible side panel.
+- **Safe Idle Session Cleanup** — Archive/dismiss or permanently delete idle sessions across Gemini, Codex, and Claude (with live active-state guards so running agents can never be accidentally terminated).
+- **Portal Gun Dispatch & Multiverse Simulation** — Launch new Antigravity conversations directly from the HUD, or toggle **Simulate chaos** for a self-contained demo mode with zero local session data required.
+- **Zero External Dependencies** — Pure Node.js (`>= 22.5`, built-in `http`, `fs`, `node:sqlite`) and vanilla HTML5 Canvas 2D + Web Audio synth SFX.
+
+---
+
+## Screenshots
+
+### Portal Scanner & Live Mission Inspector
+Click any character on the map or in the Roster to lock the camera and inspect their live focus, step checklist, spawned subagents, and recent tool activity.
+
+![Portal Scanner Inspector](docs/screenshots/citadel-scanner.png)
+
+### Zoomed Room View — Rick's Garage Lab
+Pan and zoom freely across the Citadel, click room headers or use the bottom-left room switcher to jump to any wing, and click interactive props like the **Meeseeks Box** or **Space Cruiser**.
+
+![Rick's Garage Lab Close-Up](docs/screenshots/citadel-garage.png)
+
+---
+
+## Quick Start
+
+Requires **Node.js 22.5+** (Node 24 recommended for built-in `node:sqlite`). No `npm install` needed.
+
+### Windows (PowerShell)
+```powershell
+.\start.ps1
+# Or specify a custom port:
+.\start.ps1 -Port 4343
+```
+
+### macOS / Linux
+```bash
+./start.sh
+# Or directly with Node:
+npm start
+```
+
+Then open **http://127.0.0.1:4242** in your browser.
+
+> **Demo Mode:** Click **Simulate chaos** in the top bar at any time to populate the Citadel with simulated multi-provider agents, portals, and Meeseeks subagents without touching any local sessions.
+
+---
+
+## Configuration
+
+All environment variables are optional and default to standard local paths:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `CITADEL_HOST` | `127.0.0.1` | Loopback bind address (`127.0.0.1`, `localhost`, or `::1` only) |
+| `CITADEL_PORT` | `4242` | Local HTTP server port |
+| `CITADEL_IDLE_HOURS` | `12` | Window (1–168 hours) to keep recent idle agents visible |
+| `ANTIGRAVITY_BRAIN_DIR` | `~/.gemini/antigravity/brain` | Local Antigravity transcript directory |
+| `ANTIGRAVITY_LS_ADDRESS` | *(unset)* | Optional local Antigravity Language Server address for RPC actions |
+| `ANTIGRAVITY_CSRF_TOKEN` | *(unset)* | Optional CSRF token paired with `ANTIGRAVITY_LS_ADDRESS` |
+| `CITADEL_CODEX_DIR` | `~/.codex` | Local Codex state/history SQLite directory |
+| `CITADEL_CLAUDE_DIR` | `~/.claude` | Local Claude Code sessions directory |
+| `CITADEL_STATE_FILE` | `~/.citadel-agents-state.json` | Local persistence file for dismissed/archived agent state |
+
+---
+
+## Keyboard Shortcuts & Controls
+
+| Input | Action |
+| --- | --- |
+| **Drag canvas / Scroll wheel** | Pan and zoom the Citadel floorplan |
+| **Click character** | Select agent and open Portal Scanner |
+| **Click room header** | Smoothly zoom camera to that room |
+| **Click Meeseeks Box** | Toggle Meeseeks subagent filter |
+| **Click Space Cruiser** | Engage plasma drive boost |
+| `Space` | Fit full Citadel map to viewport |
+| `N` | Open Portal Gun Dispatch modal |
+| `M` | Toggle Web Audio synth SFX |
+| `Esc` | Close active modal |
+
+---
+
+## Project Structure
+
+```text
+citadelofagents/
+├── server.mjs           # Local HTTP/SSE server & Antigravity RPC/transcript scanner
+├── providers.mjs        # Multi-provider discovery & lifecycle actions (Codex, Claude)
+├── codex.mjs            # Read-only SQLite live turn telemetry for Codex
+├── codex.test.mjs       # Unit tests for Codex live turn detection
+├── providers.test.mjs   # Unit tests for multi-provider discovery & cleanup guards
+├── start.ps1            # Windows PowerShell launcher
+├── start.sh             # macOS/Linux launcher
+└── public/
+    ├── index.html       # HUD layout, modals, and canvas stage
+    ├── styles.css       # Dark-mode Citadel theme & responsive inspector drawer
+    ├── app.js           # SSE client, Roster/Scanner/Feed UI, & Demo mode
+    ├── world.js         # 2.5D floorplan renderer, pathfinding, camera, & VFX
+    ├── sprites.js       # Rick & Morty cast, portals, Space Cruiser, & props
+    ├── roster.mjs       # Shared roster merge/sorting logic
+    └── sfx.js           # Procedural Web Audio synthesizer (portals, Meeseeks pops)
+```
+
+---
+
+## Running Tests
+
+```bash
+npm test
+# or directly:
+node --test codex.test.mjs providers.test.mjs
+```
+
+---
+
+## Security & Privacy
+
+- **Loopback-only by design:** The server refuses non-loopback bind addresses and checks `Host`, `Origin`, `Referer`, and `Sec-Fetch-Site` on mutating `POST` requests.
+- **Read-only telemetry:** Codex SQLite inspection opens databases read-only without reading prompt bodies, and screenshots in this repository are captured solely from **Simulate chaos** demo mode.
+- **No external runtime dependencies:** Zero third-party packages to audit or update.
+
+---
+
+## License
+
+MIT — see [LICENSE](LICENSE).
