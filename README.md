@@ -21,7 +21,8 @@
 - **Live Subagent Tethers & Portrait Avatars** — Glowing cyan energy tethers connect active subagents (Mr. Meeseeks & Butter Bot) to their parent orchestrator, while face-cropped character portraits populate the Roster, Portal Scanner, and interactive **Cast** gallery modal.
 - **Portal Scanner & Mission Checklists** — Inspect live focus text, transcript step counts, recent token usage, active task checklists, spawned subagents, and recent tool activity from the collapsible side panel.
 - **Safe Idle Session Cleanup** — Archive/dismiss or permanently delete idle sessions across Gemini, Codex, and Claude (with live active-state guards so running agents can never be accidentally terminated).
-- **Portal Gun Dispatch** — Launch new Antigravity conversations directly from the HUD without leaving the Citadel floorplan.
+- **Portal Gun Dispatch** — Launch new Antigravity conversations directly from the HUD without leaving the Citadel floorplan (shown automatically when connected to Antigravity `ConversationService`).
+- **Standalone Desktop App & Browser Modes** — Run as a chromeless native Desktop app (with custom portal icon on Windows, macOS, and Linux, or via browser PWA install) while staying open at `http://127.0.0.1:4242` in any regular browser tab.
 - **Zero External Dependencies** — Pure Node.js (`>= 22.5`, built-in `http`, `fs`, `node:sqlite`) and vanilla HTML5 Canvas 2D + Web Audio synth SFX.
 
 ---
@@ -114,7 +115,7 @@ All environment variables are optional and default to standard local paths:
 | **Click Meeseeks Box** | Toggle Meeseeks subagent filter |
 | **Click Space Cruiser** | Engage plasma drive boost |
 | `Space` | Fit full Citadel map to viewport |
-| `N` | Open Portal Gun Dispatch modal |
+| `N` | Open Portal Gun Dispatch modal *(when Antigravity RPC is connected)* |
 | `M` | Toggle Web Audio synth SFX |
 | `Esc` | Close active modal |
 
@@ -142,6 +143,9 @@ citadelofagents/
     ├── world.js         # 2.5D floorplan renderer, pathfinding, camera, & VFX
     ├── sprites.js       # 1:1 cel-animation sprite loader, portals, & portrait avatars
     ├── sprites/         # 20 transparent WebP character & hero prop sprites
+    ├── favicon.{svg,ico}# Swirling green portal favicon & multi-res desktop icon
+    ├── icon-*.png       # 192px & 512px app icons (PWA / macOS / Linux)
+    ├── manifest.webmanifest # Web App Manifest for browser "Install app" support
     ├── roster.mjs       # Shared roster merge/sorting logic
     └── sfx.js           # Procedural Web Audio synthesizer (portals, Meeseeks pops)
 ```
