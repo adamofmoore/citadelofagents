@@ -65,6 +65,23 @@ npm start
 
 Then open **http://127.0.0.1:4242** in your browser.
 
+### Standalone Desktop App (Zero-Dependency)
+
+Want to launch Citadel directly from your Desktop in its own chromeless app window (with our custom green portal icon, no browser address bar, and zero Electron bloat)—while still keeping `http://127.0.0.1:4242` open to any normal browser tab?
+
+```powershell
+# Windows — creates Desktop + Start Menu shortcuts with portal icon:
+.\install-desktop.ps1
+
+# Or launch the standalone window directly:
+npm run app
+```
+
+```bash
+# macOS (creates ~/Desktop/Citadel of Agents.app) / Linux (.desktop shortcut):
+./install-desktop.sh
+```
+
 > **Preview Mode:** Open `http://127.0.0.1:4242/?demo=1` to preview the Citadel with simulated multi-provider agents, portals, and Meeseeks subagents without touching any local sessions.
 
 ---
@@ -114,6 +131,10 @@ citadelofagents/
 ├── providers.test.mjs   # Unit tests for multi-provider discovery & cleanup guards
 ├── start.ps1            # Windows PowerShell launcher
 ├── start.sh             # macOS/Linux launcher
+├── launch-app.mjs       # Zero-dependency chromeless desktop app launcher
+├── launch-app.vbs       # Windowless Windows shortcut wrapper
+├── install-desktop.ps1  # Windows Desktop & Start Menu icon installer
+├── install-desktop.sh   # macOS .app / Linux .desktop icon installer
 └── public/
     ├── index.html       # HUD layout, modals, and canvas stage
     ├── styles.css       # Dark-mode Citadel theme & responsive inspector drawer
