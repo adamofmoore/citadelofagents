@@ -10,6 +10,8 @@ import {
   drawCharacter,
   getCharacterAvatarUrl,
   MEESEEKS_CAST,
+  onSpritesReady,
+  preloadSprites,
 } from "./sprites.js";
 import { CitadelSFX } from "./sfx.js";
 import { withCodex } from "./roster.mjs";
@@ -1270,17 +1272,21 @@ function renderCastGallery() {
     card.className = "cast-card";
 
     const c = document.createElement("canvas");
-    const cw = 124;
-    const chH = 130;
+    c.setAttribute("aria-hidden", "true");
+    const cw = 136;
+    const chH = 148;
     c.width = cw * dpr;
     c.height = chH * dpr;
     const ctx = c.getContext("2d");
     if (ctx) {
       ctx.scale(dpr, dpr);
+      const isBot = ch.key === "butter_bot";
+      const isWide =
+        ch.key === "birdperson" || ch.key === "pickle_rick" || ch.key === "squanchy";
 
       drawCharacter(ctx, {
         x: cw / 2,
-        y: ch.key === "butter_bot" ? 110 : 114,
+        y: isBot ? 124 : 132,
         castKey: ch.key,
         t: 0.7,
         moving: false,
@@ -1289,7 +1295,7 @@ function renderCastGallery() {
         stressed: castStressed && ch.key === "meeseeks",
         selected: false,
         hovered: false,
-        scale: ch.key === "butter_bot" ? 1.75 : ch.key === "rick" ? 1.3 : 1.42,
+        scale: isBot ? 1.72 : isWide ? 1.18 : 1.24,
         isRunning: true,
       });
     }
@@ -1476,6 +1482,8 @@ window.addEventListener("resize", () => {
   }, 240);
 });
 
+let unsubSpritesReady = null;
+
 window.addEventListener("beforeunload", () => {
   clearInterval(watchdog);
   if (state.sse) state.sse.close();
@@ -1483,8 +1491,17 @@ window.addEventListener("beforeunload", () => {
   clearTimeout(state.toastTimer);
   clearTimeout(state.drawerTimer);
   clearTimeout(state.resizeTimer);
+  unsubSpritesReady?.();
   world.destroy();
   sfx.destroy();
+});
+
+preloadSprites();
+unsubSpritesReady = onSpritesReady(() => {
+  renderDrawer();
+  if (els.castModal && !els.castModal.hidden) {
+    renderCastGallery();
+  }
 });
 
 connectLive();

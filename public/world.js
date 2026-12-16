@@ -6,9 +6,12 @@ import {
   assignCharacter,
   drawCharacter,
   drawMeeseeksBox,
+  drawMicroverseBattery,
   drawPlumbus,
   drawPortal,
+  drawRoyArcade,
   drawSpaceCruiser,
+  preloadSprites,
 } from "./sprites.js";
 
 export const WORLD_W = 1680;
@@ -29,12 +32,12 @@ export const ROOMS = {
     accent: "#78f542",
     door: { x: 290, y: 470 },
     spots: [
-      { x: 140, y: 205 },
-      { x: 265, y: 205 },
-      { x: 390, y: 205 },
-      { x: 165, y: 340 },
-      { x: 395, y: 345 },
-      { x: 465, y: 265 },
+      { x: 140, y: 224 },
+      { x: 265, y: 224 },
+      { x: 390, y: 224 },
+      { x: 165, y: 350 },
+      { x: 395, y: 350 },
+      { x: 465, y: 270 },
     ],
   },
   war_room: {
@@ -73,12 +76,12 @@ export const ROOMS = {
     accent: "#38d9f5",
     door: { x: 1380, y: 470 },
     spots: [
-      { x: 1225, y: 210 },
-      { x: 1365, y: 210 },
-      { x: 1505, y: 210 },
-      { x: 1245, y: 345 },
-      { x: 1395, y: 345 },
-      { x: 1525, y: 345 },
+      { x: 1225, y: 226 },
+      { x: 1365, y: 226 },
+      { x: 1505, y: 226 },
+      { x: 1245, y: 350 },
+      { x: 1395, y: 350 },
+      { x: 1525, y: 350 },
     ],
   },
   bunker: {
@@ -233,6 +236,7 @@ export class CitadelWorld {
     this.rafId = null;
 
     this._bindEvents();
+    preloadSprites();
     this.resize();
     this.fitWorld(true);
     this._startLoop();
@@ -404,8 +408,8 @@ export class CitadelWorld {
       .sort((a, b) => b.y - a.y);
     for (const ent of list) {
       const dx = wx - ent.x;
-      const dy = wy - (ent.y - 26);
-      if (Math.abs(dx) <= 22 && Math.abs(dy) <= 32) {
+      const dy = wy - (ent.y - 44);
+      if (Math.abs(dx) <= 28 && Math.abs(dy) <= 48) {
         return ent;
       }
     }
@@ -979,53 +983,11 @@ export class CitadelWorld {
     for (const bx of [1200, 1340, 1480]) {
       this._drawDataShelf(ctx, bx, 128);
     }
-    // Rick's Hexagonal Microverse Car Battery Core!
+    // Rick's 1:1 Illustrated Microverse Car Battery Core!
     const bx = 1585;
-    const by = 148;
+    const by = 152;
     const loadRatio = Math.max(0.22, Math.min(1, (this.stats.microverseLoadPct || 15) / 100));
-    ctx.save();
-    const bglow = ctx.createRadialGradient(bx, by, 4, bx, by, 46 * loadRatio + 18);
-    bglow.addColorStop(0, "rgba(56, 217, 245, 0.85)");
-    bglow.addColorStop(0.55, "rgba(168, 85, 247, 0.32)");
-    bglow.addColorStop(1, "rgba(56, 217, 245, 0)");
-    ctx.fillStyle = bglow;
-    ctx.beginPath();
-    ctx.arc(bx, by, 58, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Glass battery housing with top/bottom metallic caps
-    ctx.fillStyle = "#0e2236";
-    ctx.strokeStyle = "#38d9f5";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(bx - 21, by - 30, 42, 60, 8);
-    ctx.fill();
-    ctx.stroke();
-
-    // Metal battery terminal caps
-    ctx.fillStyle = "#475569";
-    ctx.strokeStyle = "#0a0e14";
-    ctx.lineWidth = 1.5;
-    ctx.fillRect(bx - 16, by - 36, 32, 7);
-    ctx.strokeRect(bx - 16, by - 36, 32, 7);
-
-    // Inner glowing energy plasma + tiny Gooble Box silhouette
-    const fillH = Math.round(42 * loadRatio);
-    const barGrad = ctx.createLinearGradient(bx, by + 22 - fillH, bx, by + 22);
-    barGrad.addColorStop(0, "#67e8f9");
-    barGrad.addColorStop(1, "#a855f7");
-    ctx.fillStyle = barGrad;
-    ctx.fillRect(bx - 13, by + 22 - fillH, 26, fillH);
-
-    // Floating energy arc lines
-    ctx.strokeStyle = "#e0f2fe";
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(bx - 10, by - 6 + Math.sin(this.t * 6) * 3);
-    ctx.lineTo(bx, by - 12);
-    ctx.lineTo(bx + 10, by - 4 - Math.sin(this.t * 6) * 3);
-    ctx.stroke();
-    ctx.restore();
+    drawMicroverseBattery(ctx, bx, by, this.t, loadRatio);
 
     // --- 4. PORTAL NEXUS & MEESEEKS CHAMBER ---
     const nexusRadius = this.stats.runningTotal > 0 ? 60 : 44;
@@ -1093,11 +1055,12 @@ export class CitadelWorld {
     ctx.restore();
 
     // --- 6. BLIPS & CHITZ ARCADE LOUNGE ---
+    // Hero illustrated ROY: A Life Well Lived VR cabinet + companion arcade machines!
+    drawRoyArcade(ctx, 1185, 614);
     const cabs = [
-      { x: 1185, label: "ROY", color: "#f472b6" },
-      { x: 1265, label: "FLURBO", color: "#38d9f5" },
-      { x: 1345, label: "SQUANCH", color: "#f7d154" },
-      { x: 1425, label: "ROY 2", color: "#78f542" },
+      { x: 1278, label: "FLURBO", color: "#38d9f5" },
+      { x: 1358, label: "SQUANCH", color: "#f7d154" },
+      { x: 1438, label: "ROY 2", color: "#78f542" },
     ];
     for (const cab of cabs) {
       this._drawArcadeCabinet(ctx, cab.x, 582, cab.label, cab.color);
@@ -1371,12 +1334,13 @@ export class CitadelWorld {
     const bw = Math.max(80, tw + 18);
     const bh = 25;
 
-    // Clamp horizontally inside world/room bounds so bubbles stay cleanly inside walls
+    // Clamp inside world/room bounds so bubbles stay cleanly inside walls & below room headers
     const room = ROOMS[ent.roomId];
     const minX = room ? room.x + 10 : 24;
     const maxX = room ? room.x + room.w - bw - 10 : WORLD_W - bw - 24;
+    const minY = room ? room.y + 56 : 24;
     let bx = Math.max(minX, Math.min(maxX, ent.x - bw / 2));
-    let by = ent.y - 108;
+    let by = Math.max(minY, ent.y - 122);
 
     // Deconflict overlapping bubbles vertically
     for (let attempt = 0; attempt < 4; attempt++) {
@@ -1384,7 +1348,7 @@ export class CitadelWorld {
         (b) => bx < b.x + b.w + 8 && bx + bw + 8 > b.x && by < b.y + b.h + 6 && by + bh + 6 > b.y
       );
       if (!collides) break;
-      by -= bh + 8;
+      by = Math.max(minY, by - (bh + 8));
     }
     placedBubbles.push({ x: bx, y: by, w: bw, h: bh });
 
