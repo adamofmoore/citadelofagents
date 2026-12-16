@@ -17,7 +17,8 @@
   - **Portal Nexus** — Subagent orchestration & Meeseeks swarms (`invoke_subagent`, `swarm`, `spawn_agent`)
   - **Blips & Chitz Lounge** — Idle & completed sessions hanging out by the arcade cabinets
   - **Anatomy Park Quarantine** — Error states & cancelling runs
-- **Live Subagent Tethers** — Glowing cyan energy tethers connect active subagents (Mr. Meeseeks & Butter Bot) directly to their parent orchestrator.
+- **1:1 Rick & Morty Cel-Animation Cast & Props** — Custom illustrated transparent WebP sprites for 14 iconic characters (Rick C-137, Morty Prime, Summer Smith, Pickle Rick in Solenya Rat-Suit mode, President Morty with Gold Portal Gun, Birdperson, Mr. Poopybutthole, Tiny Rick, Space Beth, Squanchy, Doofus Rick, Jerry Smith, Happy & Stressed Mr. Meeseeks, and Butter Bot) plus Rick's Space Cruiser, Meeseeks Box, Plumbus, Microverse Car Battery, and ROY Arcade Cabinet.
+- **Live Subagent Tethers & Portrait Avatars** — Glowing cyan energy tethers connect active subagents (Mr. Meeseeks & Butter Bot) to their parent orchestrator, while face-cropped character portraits populate the Roster, Portal Scanner, and interactive **Cast** gallery modal.
 - **Portal Scanner & Mission Checklists** — Inspect live focus text, transcript step counts, recent token usage, active task checklists, spawned subagents, and recent tool activity from the collapsible side panel.
 - **Safe Idle Session Cleanup** — Archive/dismiss or permanently delete idle sessions across Gemini, Codex, and Claude (with live active-state guards so running agents can never be accidentally terminated).
 - **Portal Gun Dispatch & Multiverse Simulation** — Launch new Antigravity conversations directly from the HUD, or toggle **Simulate chaos** for a self-contained demo mode with zero local session data required.
@@ -32,10 +33,15 @@ Click any character on the map or in the Roster to lock the camera and inspect t
 
 ![Portal Scanner Inspector](docs/screenshots/citadel-scanner.png)
 
-### Zoomed Room View — Rick's Garage Lab
+### Zoomed Room View — Rick's Garage Lab & War Room
 Pan and zoom freely across the Citadel, click room headers or use the bottom-left room switcher to jump to any wing, and click interactive props like the **Meeseeks Box** or **Space Cruiser**.
 
 ![Rick's Garage Lab Close-Up](docs/screenshots/citadel-garage.png)
+
+### Multiverse Cast Lineup
+Click **Cast** in the top bar to inspect all 14 characters up close—including a **Stressed Meeseeks** (*"Existence is pain!"*) toggle.
+
+![Multiverse Cast Lineup](docs/screenshots/citadel-cast-modal.png)
 
 ---
 
@@ -113,7 +119,8 @@ citadelofagents/
     ├── styles.css       # Dark-mode Citadel theme & responsive inspector drawer
     ├── app.js           # SSE client, Roster/Scanner/Feed UI, & Demo mode
     ├── world.js         # 2.5D floorplan renderer, pathfinding, camera, & VFX
-    ├── sprites.js       # Rick & Morty cast, portals, Space Cruiser, & props
+    ├── sprites.js       # 1:1 cel-animation sprite loader, portals, & portrait avatars
+    ├── sprites/         # 20 transparent WebP character & hero prop sprites
     ├── roster.mjs       # Shared roster merge/sorting logic
     └── sfx.js           # Procedural Web Audio synthesizer (portals, Meeseeks pops)
 ```
