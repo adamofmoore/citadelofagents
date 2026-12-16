@@ -895,46 +895,83 @@ export class CitadelWorld {
 
   _drawRoomFurniture(ctx) {
     // --- 1. RICK'S GARAGE LAB ---
+    // Workbench desks with bubbling portal fluid flasks & oscilloscopes
     for (const dx of [140, 265, 390]) {
       this._drawLabDesk(ctx, dx, 152, "#78f542");
     }
+    // Mega Seed containment jar on upper-left counter
+    this._drawMegaSeedJar(ctx, 72, 134);
+    // Oil stain under parked Space Cruiser
+    ctx.save();
+    ctx.fillStyle = "rgba(8, 12, 18, 0.55)";
+    ctx.beginPath();
+    ctx.ellipse(CRUISER_POS.x + 8, CRUISER_POS.y + 22, 68, 22, -0.05, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
     const cruiserActive = this.stats.runningTotal > 0 || this.t < this.cruiserBoostUntil;
     drawSpaceCruiser(ctx, CRUISER_POS.x, CRUISER_POS.y, this.t, cruiserActive);
     drawPlumbus(ctx, PLUMBUS_POS.x, PLUMBUS_POS.y);
 
-    // --- 2. CITADEL WAR ROOM ---
+    // --- 2. CITADEL WAR ROOM (Council of Ricks Dais + Central Finite Curve) ---
     const wx = 830;
     const wy = 265;
-    // Giant round conference table
     ctx.save();
-    ctx.fillStyle = "#172536";
-    ctx.strokeStyle = "#334e68";
-    ctx.lineWidth = 3;
+    // Outer stepped council dais ring
+    ctx.fillStyle = "#101927";
+    ctx.strokeStyle = "rgba(247, 209, 84, 0.34)";
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.ellipse(wx, wy, 108, 64, 0, 0, Math.PI * 2);
+    ctx.ellipse(wx, wy, 134, 82, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Holographic multiverse sphere floating above table
-    const holoGlow = ctx.createRadialGradient(wx, wy - 6, 4, wx, wy - 6, 54);
-    holoGlow.addColorStop(0, "rgba(120, 245, 66, 0.55)");
-    holoGlow.addColorStop(0.65, "rgba(56, 217, 245, 0.2)");
+    // Illuminated Council seat consoles around the ring
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
+      const sx = wx + Math.cos(a) * 118;
+      const sy = wy + Math.sin(a) * 70;
+      ctx.fillStyle = "#1e2e42";
+      ctx.strokeStyle = "#f7d154";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Main conference table
+    ctx.fillStyle = "#172536";
+    ctx.strokeStyle = "#3b5875";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(wx, wy, 102, 60, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Central Finite Curve glowing golden-green holographic sphere!
+    const holoGlow = ctx.createRadialGradient(wx, wy - 6, 4, wx, wy - 6, 58);
+    holoGlow.addColorStop(0, "rgba(247, 209, 84, 0.52)");
+    holoGlow.addColorStop(0.5, "rgba(120, 245, 66, 0.32)");
     holoGlow.addColorStop(1, "rgba(56, 217, 245, 0)");
     ctx.fillStyle = holoGlow;
     ctx.beginPath();
-    ctx.arc(wx, wy - 6, 54, 0, Math.PI * 2);
+    ctx.arc(wx, wy - 6, 58, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.strokeStyle = "#78f542";
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.arc(wx, wy - 8, 26, 0, Math.PI * 2);
+    ctx.arc(wx, wy - 8, 25, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.strokeStyle = "#f7d154";
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.ellipse(wx, wy - 8, 42, 13, 0.2 + Math.sin(this.t * 0.6) * 0.15, 0, Math.PI * 2);
+    ctx.ellipse(wx, wy - 8, 46, 14, 0.18 + Math.sin(this.t * 0.6) * 0.14, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.strokeStyle = "#38d9f5";
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.ellipse(wx, wy - 8, 12, 26, this.t * 0.5, 0, Math.PI * 2);
+    ctx.ellipse(wx, wy - 8, 13, 27, this.t * 0.55, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
 
@@ -942,38 +979,58 @@ export class CitadelWorld {
     for (const bx of [1200, 1340, 1480]) {
       this._drawDataShelf(ctx, bx, 128);
     }
-    // Glowing Microverse Battery Core!
+    // Rick's Hexagonal Microverse Car Battery Core!
     const bx = 1585;
-    const by = 140;
-    const loadRatio = Math.max(0.2, (this.stats.microverseLoadPct || 15) / 100);
+    const by = 148;
+    const loadRatio = Math.max(0.22, Math.min(1, (this.stats.microverseLoadPct || 15) / 100));
     ctx.save();
-    const bglow = ctx.createRadialGradient(bx, by, 4, bx, by, 44 * loadRatio + 16);
-    bglow.addColorStop(0, "rgba(56, 217, 245, 0.8)");
+    const bglow = ctx.createRadialGradient(bx, by, 4, bx, by, 46 * loadRatio + 18);
+    bglow.addColorStop(0, "rgba(56, 217, 245, 0.85)");
+    bglow.addColorStop(0.55, "rgba(168, 85, 247, 0.32)");
     bglow.addColorStop(1, "rgba(56, 217, 245, 0)");
     ctx.fillStyle = bglow;
     ctx.beginPath();
-    ctx.arc(bx, by, 54, 0, Math.PI * 2);
+    ctx.arc(bx, by, 58, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = "#0e2a3c";
+    // Glass battery housing with top/bottom metallic caps
+    ctx.fillStyle = "#0e2236";
     ctx.strokeStyle = "#38d9f5";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(bx - 18, by - 26, 36, 52, 8);
+    ctx.roundRect(bx - 21, by - 30, 42, 60, 8);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = "#38d9f5";
-    const fillH = Math.round(38 * loadRatio);
-    ctx.fillRect(bx - 11, by + 19 - fillH, 22, fillH);
+    // Metal battery terminal caps
+    ctx.fillStyle = "#475569";
+    ctx.strokeStyle = "#0a0e14";
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(bx - 16, by - 36, 32, 7);
+    ctx.strokeRect(bx - 16, by - 36, 32, 7);
+
+    // Inner glowing energy plasma + tiny Gooble Box silhouette
+    const fillH = Math.round(42 * loadRatio);
+    const barGrad = ctx.createLinearGradient(bx, by + 22 - fillH, bx, by + 22);
+    barGrad.addColorStop(0, "#67e8f9");
+    barGrad.addColorStop(1, "#a855f7");
+    ctx.fillStyle = barGrad;
+    ctx.fillRect(bx - 13, by + 22 - fillH, 26, fillH);
+
+    // Floating energy arc lines
+    ctx.strokeStyle = "#e0f2fe";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(bx - 10, by - 6 + Math.sin(this.t * 6) * 3);
+    ctx.lineTo(bx, by - 12);
+    ctx.lineTo(bx + 10, by - 4 - Math.sin(this.t * 6) * 3);
+    ctx.stroke();
     ctx.restore();
 
     // --- 4. PORTAL NEXUS & MEESEEKS CHAMBER ---
-    // Big permanent Citadel portal right in the center
-    const nexusRadius = this.stats.runningTotal > 0 ? 58 : 42;
+    const nexusRadius = this.stats.runningTotal > 0 ? 60 : 44;
     drawPortal(ctx, 830, 760, nexusRadius, this.t, 0.96);
 
-    // Clickable Meeseeks Box on upper altar
     drawMeeseeksBox(
       ctx,
       MEESEEKS_BOX_POS.x,
@@ -984,7 +1041,7 @@ export class CitadelWorld {
     ctx.fillStyle = "#7dd3fc";
     ctx.font = "600 11px 'Plus Jakarta Sans', sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("Meeseeks Box", MEESEEKS_BOX_POS.x, MEESEEKS_BOX_POS.y + 26);
+    ctx.fillText("Meeseeks Box", MEESEEKS_BOX_POS.x, MEESEEKS_BOX_POS.y + 30);
 
     // --- 5. TERMINAL BUNKER / INTERDIMENSIONAL CABLE ---
     for (const [tx, ty] of [
@@ -998,53 +1055,123 @@ export class CitadelWorld {
       this._drawTerminalDesk(ctx, tx, ty);
     }
 
-    // Interdimensional Cable Monitor on bottom bunker wall
+    // Interdimensional Cable CRT TV with rabbit-ear antennas!
     ctx.save();
+    ctx.strokeStyle = "#64748b";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(265, 938);
+    ctx.lineTo(242, 916);
+    ctx.moveTo(285, 938);
+    ctx.lineTo(312, 916);
+    ctx.stroke();
+    ctx.fillStyle = "#78f542";
+    ctx.beginPath();
+    ctx.arc(242, 916, 2.8, 0, Math.PI * 2);
+    ctx.arc(312, 916, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.fillStyle = "#0a111a";
     ctx.strokeStyle = "#4ade80";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(74, 938, 430, 60, 8);
+    ctx.roundRect(74, 938, 430, 60, 10);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = "#78f542";
     ctx.font = "700 12px 'Plus Jakarta Sans', sans-serif";
     ctx.textAlign = "left";
-    ctx.fillText("INTERDIMENSIONAL CABLE TELEMETRY", 90, 960);
+    ctx.fillText("INTERDIMENSIONAL CABLE TELEMETRY", 92, 960);
     ctx.fillStyle = "#cfe3d8";
     ctx.font = "500 12px 'Plus Jakarta Sans', sans-serif";
     const tokK = ((this.stats.totalRecentTokens || 0) / 1000).toFixed(1);
     ctx.fillText(
       `Active portals: ${this.stats.runningTotal || 0}   |   Meeseeks: ${this.stats.runningMeeseeks ?? this.stats.meeseeksCount ?? 0}   |   Recent tokens: ${tokK}k`,
-      90,
+      92,
       982
     );
     ctx.restore();
 
     // --- 6. BLIPS & CHITZ ARCADE LOUNGE ---
-    // Arcade cabinets along top wall!
     const cabs = [
       { x: 1185, label: "ROY", color: "#f472b6" },
       { x: 1265, label: "FLURBO", color: "#38d9f5" },
       { x: 1345, label: "SQUANCH", color: "#f7d154" },
-      { x: 1425, label: "PORTAL", color: "#78f542" },
+      { x: 1425, label: "ROY 2", color: "#78f542" },
     ];
     for (const cab of cabs) {
       this._drawArcadeCabinet(ctx, cab.x, 582, cab.label, cab.color);
     }
-    // Lounge sofa on right side
+    // Retro purple Blips & Chitz lounge booth sofa
     ctx.save();
     ctx.fillStyle = "#4c1d95";
     ctx.strokeStyle = "#0a0e14";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(1505, 570, 110, 34, 8);
+    ctx.roundRect(1505, 568, 112, 36, 9);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = "#6d28d9";
     ctx.beginPath();
-    ctx.roundRect(1510, 584, 100, 18, 5);
+    ctx.roundRect(1510, 583, 102, 18, 5);
     ctx.fill();
+    // Cushion seams
+    ctx.strokeStyle = "#3b0764";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(1544, 583);
+    ctx.lineTo(1544, 601);
+    ctx.moveTo(1578, 583);
+    ctx.lineTo(1578, 601);
+    ctx.stroke();
+    ctx.restore();
+
+    // --- 7. ANATOMY PARK QUARANTINE BEACONS ---
+    const pulse = 0.4 + 0.55 * (0.5 + 0.5 * Math.sin(this.t * 4.5));
+    for (const qx of [1574, 1610]) {
+      ctx.save();
+      const qg = ctx.createRadialGradient(qx, 922, 2, qx, 922, 22);
+      qg.addColorStop(0, `rgba(255, 79, 109, ${pulse.toFixed(2)})`);
+      qg.addColorStop(1, "rgba(255, 79, 109, 0)");
+      ctx.fillStyle = qg;
+      ctx.beginPath();
+      ctx.arc(qx, 922, 22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#ff4f6d";
+      ctx.strokeStyle = "#0a0e14";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(qx, 922, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  _drawMegaSeedJar(ctx, x, y) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = "rgba(56, 217, 245, 0.14)";
+    ctx.strokeStyle = "#38d9f5";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(-11, -18, 22, 30, 6);
+    ctx.fill();
+    ctx.stroke();
+    // Glowing green-brown Mega Seed inside jar
+    ctx.fillStyle = "#65a30d";
+    ctx.strokeStyle = "#0a0e14";
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(0, -13);
+    ctx.quadraticCurveTo(8, -2, 0, 8);
+    ctx.quadraticCurveTo(-8, -2, 0, -13);
+    ctx.fill();
+    ctx.stroke();
+    // Metal lid
+    ctx.fillStyle = "#475569";
+    ctx.fillRect(-12, -22, 24, 5);
+    ctx.strokeRect(-12, -22, 24, 5);
     ctx.restore();
   }
 
@@ -1058,20 +1185,38 @@ export class CitadelWorld {
     ctx.fill();
     ctx.stroke();
 
-    // Dual holo-monitor glow
-    ctx.fillStyle = "#0d1722";
+    // Oscilloscope monitor with animated portal waveform!
+    ctx.fillStyle = "#08121b";
     ctx.beginPath();
-    ctx.roundRect(cx - 24, cy - 14, 48, 16, 3);
+    ctx.roundRect(cx - 32, cy - 14, 52, 18, 3);
     ctx.fill();
     ctx.strokeStyle = glowColor;
     ctx.lineWidth = 1.4;
     ctx.stroke();
 
-    // Tiny bubbling green flask on desk corner
-    ctx.fillStyle = "#78f542";
+    ctx.strokeStyle = "#78f542";
+    ctx.lineWidth = 1.3;
     ctx.beginPath();
-    ctx.arc(cx + 33, cy - 3, 5, 0, Math.PI * 2);
+    for (let i = 0; i <= 10; i++) {
+      const wx = cx - 28 + i * 4.4;
+      const wy = cy - 5 + Math.sin(this.t * 4.5 + i * 0.9 + cx) * 4.2;
+      if (i === 0) ctx.moveTo(wx, wy);
+      else ctx.lineTo(wx, wy);
+    }
+    ctx.stroke();
+
+    // Bubbling Erlenmeyer Portal Fluid Flask!
+    ctx.fillStyle = "#78f542";
+    ctx.strokeStyle = "#0a0e14";
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(cx + 31, cy - 12);
+    ctx.lineTo(cx + 35, cy - 12);
+    ctx.lineTo(cx + 39, cy + 2);
+    ctx.lineTo(cx + 27, cy + 2);
+    ctx.closePath();
     ctx.fill();
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -1231,7 +1376,7 @@ export class CitadelWorld {
     const minX = room ? room.x + 10 : 24;
     const maxX = room ? room.x + room.w - bw - 10 : WORLD_W - bw - 24;
     let bx = Math.max(minX, Math.min(maxX, ent.x - bw / 2));
-    let by = ent.y - 96;
+    let by = ent.y - 108;
 
     // Deconflict overlapping bubbles vertically
     for (let attempt = 0; attempt < 4; attempt++) {

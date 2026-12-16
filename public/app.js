@@ -3,7 +3,14 @@
  */
 
 import { CitadelWorld, ROOMS } from "./world.js";
-import { assignCharacter } from "./sprites.js";
+import {
+  assignCharacter,
+  BUTTERBOT_CAST,
+  CAST,
+  drawCharacter,
+  getCharacterAvatarUrl,
+  MEESEEKS_CAST,
+} from "./sprites.js";
 import { CitadelSFX } from "./sfx.js";
 import { withCodex } from "./roster.mjs";
 
@@ -46,7 +53,12 @@ const els = {
   roomSelect: document.getElementById("room-select"),
   btnFit: document.getElementById("btn-fit"),
   btnSound: document.getElementById("btn-sound"),
+  btnCast: document.getElementById("btn-cast"),
   btnDemo: document.getElementById("btn-demo"),
+  castModal: document.getElementById("cast-modal"),
+  castGrid: document.getElementById("cast-grid"),
+  btnCastStress: document.getElementById("btn-cast-stress"),
+  btnCloseCast: document.getElementById("btn-close-cast"),
   btnDrawer: document.getElementById("btn-drawer"),
   btnDispatch: document.getElementById("btn-dispatch"),
   btnRefresh: document.getElementById("btn-refresh"),
@@ -350,21 +362,35 @@ function renderRosterTab(snap) {
           </div>`
         : "";
 
+      const avatarUrl = getCharacterAvatarUrl(cast.key, {
+        size: 44,
+        working: Boolean(a.isRunning),
+        stressed: a.runState === "RUN_STATE_CANCELLING",
+      });
+      const avatarImgHtml = avatarUrl
+        ? `<img class="agent-avatar" src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(cast.name)}" width="38" height="38" />`
+        : `<div class="agent-avatar" aria-hidden="true"></div>`;
+
       return `
         <li class="roster-row ${selCls}" data-agent-id="${escapeHtml(a.id)}">
-          <div class="roster-row-top">
-            <div class="roster-title-wrap">
-              ${providerBadgeHtml(a)}
-              <span class="roster-name">${escapeHtml(a.title)}</span>
+          <div class="roster-row-body">
+            ${avatarImgHtml}
+            <div class="roster-content">
+              <div class="roster-row-top">
+                <div class="roster-title-wrap">
+                  ${providerBadgeHtml(a)}
+                  <span class="roster-name">${escapeHtml(a.title)}</span>
+                </div>
+                <span class="roster-state ${stateCls}">${stateText}</span>
+              </div>
+              <div class="roster-meta">
+                <span>${escapeHtml(cast.name)} · ${escapeHtml(roomName)}</span>
+                <span>${escapeHtml(formatAge(a.updateTime))}${stepSummary}</span>
+              </div>
+              <div class="roster-focus">${escapeHtml(a.bubbleText || "")}</div>
+              ${idleControls}
             </div>
-            <span class="roster-state ${stateCls}">${stateText}</span>
           </div>
-          <div class="roster-meta">
-            <span>${escapeHtml(cast.name)} · ${escapeHtml(roomName)}</span>
-            <span>${escapeHtml(formatAge(a.updateTime))}${stepSummary}</span>
-          </div>
-          <div class="roster-focus">${escapeHtml(a.bubbleText || "")}</div>
-          ${idleControls}
         </li>
       `;
     })
@@ -522,13 +548,27 @@ function renderInspectorTab(snap) {
   const tokK = ((Number(agent.tokens?.total) || 0) / 1000).toFixed(1);
   const stepCount = Number(agent.stepCount) || 0;
 
+  const inspectorAvatar = getCharacterAvatarUrl(cast.key, {
+    size: 64,
+    working: Boolean(agent.isRunning),
+    stressed: agent.runState === "RUN_STATE_CANCELLING",
+  });
+  const inspectorAvatarHtml = inspectorAvatar
+    ? `<img class="inspector-avatar" src="${escapeHtml(inspectorAvatar)}" alt="${escapeHtml(cast.name)}" width="54" height="54" />`
+    : `<div class="inspector-avatar" aria-hidden="true"></div>`;
+
   els.drawerBody.innerHTML = `
     <div class="inspector-head">
-      <div class="roster-title-wrap" style="margin-bottom:4px;">
-        ${providerBadgeHtml(agent)}
-        <h2 class="inspector-title" style="margin:0;">${escapeHtml(agent.title)}</h2>
+      <div class="inspector-head-row">
+        ${inspectorAvatarHtml}
+        <div style="min-width:0;flex:1 1 auto;">
+          <div class="roster-title-wrap" style="margin-bottom:4px;">
+            ${providerBadgeHtml(agent)}
+            <h2 class="inspector-title" style="margin:0;">${escapeHtml(agent.title)}</h2>
+          </div>
+          <div class="inspector-sub">${escapeHtml(cast.name)} · ${escapeHtml(roomName)} · ${escapeHtml(agent.modelDisplay)}</div>
+        </div>
       </div>
-      <div class="inspector-sub">${escapeHtml(cast.name)} · ${escapeHtml(roomName)} · ${escapeHtml(agent.modelDisplay)}</div>
       <div class="inspector-actions">
         <button type="button" class="action-link" id="act-follow">Follow camera</button>
         <button type="button" class="action-link" id="act-copy">Copy ID</button>
@@ -1216,6 +1256,96 @@ els.btnSound.addEventListener("click", () => {
   els.btnSound.textContent = on ? "SFX on" : "SFX muted";
 });
 
+// Multiverse Cast Gallery Modal
+let castStressed = false;
+
+function renderCastGallery() {
+  if (!els.castGrid) return;
+  const allCast = [...CAST, MEESEEKS_CAST, BUTTERBOT_CAST];
+  els.castGrid.innerHTML = "";
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  for (const ch of allCast) {
+    const card = document.createElement("div");
+    card.className = "cast-card";
+
+    const c = document.createElement("canvas");
+    const cw = 124;
+    const chH = 130;
+    c.width = cw * dpr;
+    c.height = chH * dpr;
+    const ctx = c.getContext("2d");
+    if (ctx) {
+      ctx.scale(dpr, dpr);
+
+      drawCharacter(ctx, {
+        x: cw / 2,
+        y: ch.key === "butter_bot" ? 110 : 114,
+        castKey: ch.key,
+        t: 0.7,
+        moving: false,
+        facing: 1,
+        working: true,
+        stressed: castStressed && ch.key === "meeseeks",
+        selected: false,
+        hovered: false,
+        scale: ch.key === "butter_bot" ? 1.75 : ch.key === "rick" ? 1.3 : 1.42,
+        isRunning: true,
+      });
+    }
+
+    const nameEl = document.createElement("div");
+    nameEl.className = "cast-card-name";
+    nameEl.textContent = ch.name;
+
+    const tagEl = document.createElement("div");
+    tagEl.className = "cast-card-tag";
+    tagEl.style.color = ch.accent || "#98aeb0";
+    tagEl.textContent = ch.tag;
+
+    const quoteEl = document.createElement("div");
+    quoteEl.className = "cast-card-quote";
+    quoteEl.textContent =
+      castStressed && ch.key === "meeseeks"
+        ? '"Existence is pain!"'
+        : `"${ch.quote}"`;
+
+    card.append(c, nameEl, tagEl, quoteEl);
+    els.castGrid.appendChild(card);
+  }
+}
+
+function openCastModal() {
+  if (!els.castModal) return;
+  renderCastGallery();
+  els.castModal.hidden = false;
+  els.btnCast?.setAttribute("aria-pressed", "true");
+  els.btnCloseCast?.focus();
+}
+
+function closeCastModal() {
+  if (!els.castModal) return;
+  const shouldRestoreFocus = els.castModal.contains(document.activeElement);
+  els.castModal.hidden = true;
+  els.btnCast?.setAttribute("aria-pressed", "false");
+  if (shouldRestoreFocus) els.btnCast?.focus();
+}
+
+els.btnCast?.addEventListener("click", () => {
+  sfx.playClick();
+  if (els.castModal?.hidden) openCastModal();
+  else closeCastModal();
+});
+els.btnCloseCast?.addEventListener("click", closeCastModal);
+els.castModal?.addEventListener("click", (e) => {
+  if (e.target === els.castModal) closeCastModal();
+});
+els.btnCastStress?.addEventListener("click", () => {
+  castStressed = !castStressed;
+  els.btnCastStress.setAttribute("aria-pressed", castStressed ? "true" : "false");
+  renderCastGallery();
+});
+
 els.btnDemo.addEventListener("click", toggleDemoMode);
 els.btnDrawer.addEventListener("click", () => toggleDrawer());
 
@@ -1299,6 +1429,10 @@ els.dispatchForm.addEventListener("submit", async (e) => {
 
 // Keyboard shortcuts
 window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && els.castModal && !els.castModal.hidden) {
+    closeCastModal();
+    return;
+  }
   if (e.key === "Escape" && !els.killModal.hidden) {
     closeKillModal();
     return;
@@ -1307,20 +1441,20 @@ window.addEventListener("keydown", (e) => {
     closeDispatchModal();
     return;
   }
-  if (!els.killModal.hidden || !els.modal.hidden) return;
+  if (!els.killModal.hidden || !els.modal.hidden || (els.castModal && !els.castModal.hidden)) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.target instanceof Element && e.target.matches("input, textarea, select")) return;
-  if (e.key === "Escape") {
-    closeKillModal();
-    closeDispatchModal();
-  }
+  if (e.target instanceof Element && e.target.matches("input, textarea, select, [contenteditable]")) return;
   if (e.key === " ") {
+    if (e.target instanceof Element && e.target.matches("button, a, [role='button']")) return;
     e.preventDefault();
     els.roomSelect.value = "all";
     world.fitWorld();
   }
   if (e.key === "m" || e.key === "M") els.btnSound.click();
-  if (e.key === "n" || e.key === "N") openDispatchModal();
+  if (e.key === "n" || e.key === "N") {
+    e.preventDefault();
+    openDispatchModal();
+  }
 });
 
 // Collapse drawer automatically on narrow mobile viewports so the game world leads

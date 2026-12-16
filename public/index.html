@@ -10,7 +10,7 @@
       href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=multi-kill-2" />
+    <link rel="stylesheet" href="/styles.css?v=rm-art-1" />
   </head>
   <body>
     <header class="topbar">
@@ -60,6 +60,7 @@
           <button type="button" class="segmented-item" data-filter="meeseeks" aria-pressed="false">Meeseeks</button>
         </div>
 
+        <button type="button" class="icon-toggle" id="btn-cast" aria-pressed="false">Cast</button>
         <button type="button" class="icon-toggle" id="btn-demo" aria-pressed="false">Simulate chaos</button>
         <button type="button" class="icon-toggle" id="btn-sound" aria-pressed="false">SFX muted</button>
         <button type="button" class="icon-toggle" id="btn-drawer" aria-pressed="true">Panel</button>
@@ -153,6 +154,22 @@
       </div>
     </div>
 
-    <script type="module" src="/app.js?v=multi-kill-3"></script>
+    <div class="modal-backdrop" id="cast-modal" hidden>
+      <div class="modal-panel modal-cast" role="dialog" aria-modal="true" aria-labelledby="cast-heading">
+        <div class="modal-head">
+          <div>
+            <h2 class="modal-title" id="cast-heading">Multiverse Cast Lineup</h2>
+            <p class="cast-sub">Authentic Rick &amp; Morty character illustrations rendered live on Canvas 2D</p>
+          </div>
+          <div class="cast-head-actions">
+            <button type="button" class="icon-toggle" id="btn-cast-stress" aria-pressed="false">Stressed Meeseeks</button>
+            <button type="button" class="dock-action" id="btn-close-cast" aria-label="Close">Close</button>
+          </div>
+        </div>
+        <div class="cast-grid" id="cast-grid"></div>
+      </div>
+    </div>
+
+    <script type="module" src="/app.js?v=rm-art-1"></script>
   </body>
 </html>
