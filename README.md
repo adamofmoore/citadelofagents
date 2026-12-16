@@ -39,7 +39,7 @@ Pan and zoom freely across the Citadel, click room headers or use the bottom-lef
 ![Rick's Garage Lab Close-Up](docs/screenshots/citadel-garage.png)
 
 ### Multiverse Cast Lineup
-Click **Cast** in the top bar to inspect all 14 characters up close—including a **Stressed Meeseeks** (*"Existence is pain!"*) toggle.
+Click **Cast** in the top bar to inspect all 15 character sprites side-by-side (including both happy and stressed *"Existence is pain!"* Mr. Meeseeks).
 
 ![Multiverse Cast Lineup](docs/screenshots/citadel-cast-modal.png)
 

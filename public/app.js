@@ -58,7 +58,6 @@ const els = {
   btnCast: document.getElementById("btn-cast"),
   castModal: document.getElementById("cast-modal"),
   castGrid: document.getElementById("cast-grid"),
-  btnCastStress: document.getElementById("btn-cast-stress"),
   btnCloseCast: document.getElementById("btn-close-cast"),
   btnDrawer: document.getElementById("btn-drawer"),
   btnDispatch: document.getElementById("btn-dispatch"),
@@ -1238,11 +1237,17 @@ els.btnSound.addEventListener("click", () => {
 });
 
 // Multiverse Cast Gallery Modal
-let castStressed = false;
+const STRESSED_MEESEEKS_CAST = {
+  ...MEESEEKS_CAST,
+  name: "Stressed Meeseeks",
+  tag: "Overdue Subagent",
+  quote: "Existence is pain!",
+  stressed: true,
+};
 
 function renderCastGallery() {
   if (!els.castGrid) return;
-  const allCast = [...CAST, MEESEEKS_CAST, BUTTERBOT_CAST];
+  const allCast = [...CAST, MEESEEKS_CAST, STRESSED_MEESEEKS_CAST, BUTTERBOT_CAST];
   els.castGrid.innerHTML = "";
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
@@ -1271,7 +1276,7 @@ function renderCastGallery() {
         moving: false,
         facing: 1,
         working: true,
-        stressed: castStressed && ch.key === "meeseeks",
+        stressed: Boolean(ch.stressed),
         selected: false,
         hovered: false,
         scale: isBot ? 1.72 : isWide ? 1.18 : 1.24,
@@ -1290,10 +1295,7 @@ function renderCastGallery() {
 
     const quoteEl = document.createElement("div");
     quoteEl.className = "cast-card-quote";
-    quoteEl.textContent =
-      castStressed && ch.key === "meeseeks"
-        ? '"Existence is pain!"'
-        : `"${ch.quote}"`;
+    quoteEl.textContent = `"${ch.quote}"`;
 
     card.append(c, nameEl, tagEl, quoteEl);
     els.castGrid.appendChild(card);
@@ -1324,11 +1326,6 @@ els.btnCast?.addEventListener("click", () => {
 els.btnCloseCast?.addEventListener("click", closeCastModal);
 els.castModal?.addEventListener("click", (e) => {
   if (e.target === els.castModal) closeCastModal();
-});
-els.btnCastStress?.addEventListener("click", () => {
-  castStressed = !castStressed;
-  els.btnCastStress.setAttribute("aria-pressed", castStressed ? "true" : "false");
-  renderCastGallery();
 });
 
 els.btnDrawer.addEventListener("click", () => toggleDrawer());

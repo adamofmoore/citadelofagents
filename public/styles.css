@@ -948,7 +948,7 @@ textarea {
 
 /* Multiverse Cast Gallery Modal */
 .modal-panel.modal-cast {
-  max-width: 1120px;
+  max-width: 1020px;
   max-height: 92vh;
   display: flex;
   flex-direction: column;
@@ -961,18 +961,18 @@ textarea {
   color: var(--text-muted);
 }
 
-.cast-head-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 .cast-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 10px;
   overflow-y: auto;
   padding: 2px 2px 6px 0;
+}
+
+@media (max-width: 900px) {
+  .cast-grid {
+    grid-template-columns: repeat(auto-fill, minmax(152px, 1fr));
+  }
 }
 
 .cast-card {
