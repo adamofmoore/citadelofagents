@@ -1,13 +1,24 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import {
   buildBrowserLaunchCommand,
+  clearStaleBrowserSession,
   commandMatchesProfileDir,
   hasMacArm64Slice,
   isDirectEntrypoint,
+  isProfileLockedByLiveBrowser,
   parseSingletonLockPid,
   tryFocusExistingMacApp,
 } from "./launch-app.mjs";
@@ -236,4 +247,99 @@ test("tryFocusExistingMacApp terminates orphaned 0-window Chrome, respects boot 
   });
   assert.equal(exhaustedRes, "terminated");
   assert.deepEqual(exhaustedTerminates, [[45649, 45640]]);
+});
+
+test("clearStaleBrowserSession removes saved Chrome sessions and normalizes exit_type without touching live profiles", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "citadel-profile-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  const defaultDir = join(dir, "Default");
+  const sessionsDir = join(defaultDir, "Sessions");
+  mkdirSync(sessionsDir, { recursive: true });
+  writeFileSync(join(sessionsDir, "Session_123"), "chrome://newtab/");
+  writeFileSync(join(sessionsDir, "Tabs_123"), "chrome://newtab/");
+  writeFileSync(join(defaultDir, "Last Session"), "stale");
+  writeFileSync(join(defaultDir, "Cookies"), "keep-me");
+  writeFileSync(
+    join(defaultDir, "Preferences"),
+    JSON.stringify({
+      browser: { app_window_placement: { left: 22 } },
+      profile: { exit_type: "Crashed", exited_cleanly: false },
+    })
+  );
+
+  const skipped = await clearStaleBrowserSession(dir, { isLocked: () => true });
+  assert.equal(skipped, false);
+  assert.equal(existsSync(sessionsDir), true);
+
+  const cleaned = await clearStaleBrowserSession(dir, { isLocked: () => false });
+  assert.equal(cleaned, true);
+  assert.equal(existsSync(sessionsDir), false);
+  assert.equal(existsSync(join(defaultDir, "Last Session")), false);
+  assert.equal(existsSync(join(defaultDir, "Cookies")), true);
+
+  const prefs = JSON.parse(readFileSync(join(defaultDir, "Preferences"), "utf8"));
+  assert.equal(prefs.profile.exit_type, "Normal");
+  assert.equal(prefs.profile.exited_cleanly, true);
+  assert.deepEqual(prefs.browser, { app_window_placement: { left: 22 } });
+
+  writeFileSync(
+    join(defaultDir, "Preferences"),
+    JSON.stringify({ profile: { exit_type: "Crashed" } })
+  );
+  await clearStaleBrowserSession(dir, {
+    isLocked: () => false,
+    renameFile: async () => {
+      throw new Error("simulated rename failure");
+    },
+  });
+  const leftoverTmps = readdirSync(defaultDir).filter((f) => f.includes(".citadel-tmp-"));
+  assert.deepEqual(leftoverTmps, []);
+});
+
+test("isProfileLockedByLiveBrowser fails closed on invalid locks and verifies live profile commands", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "citadel-lock-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  assert.equal(isProfileLockedByLiveBrowser(dir, { platform: "darwin" }), false);
+
+  const lockPath = join(dir, "SingletonLock");
+  writeFileSync(lockPath, "not-a-symlink");
+  assert.equal(isProfileLockedByLiveBrowser(dir, { platform: "darwin" }), true);
+  rmSync(lockPath);
+
+  if (process.platform !== "win32") {
+    symlinkSync("MacBook-Pro.local-42424", lockPath);
+    assert.equal(
+      isProfileLockedByLiveBrowser(dir, {
+        platform: "darwin",
+        checkPidAlive: () => false,
+      }),
+      false
+    );
+    assert.equal(
+      isProfileLockedByLiveBrowser(dir, {
+        platform: "darwin",
+        checkPidAlive: () => true,
+        readCommand: () => `/Applications/Google Chrome --user-data-dir=${dir}`,
+      }),
+      true
+    );
+    assert.equal(
+      isProfileLockedByLiveBrowser(dir, {
+        platform: "darwin",
+        checkPidAlive: () => true,
+        readCommand: () => "/usr/sbin/unrelated-daemon",
+      }),
+      false
+    );
+    assert.equal(
+      isProfileLockedByLiveBrowser(dir, {
+        platform: "darwin",
+        checkPidAlive: () => true,
+        readCommand: () => "",
+      }),
+      true
+    );
+  }
 });
