@@ -55,10 +55,21 @@ const els = {
   roomSelect: document.getElementById("room-select"),
   btnFit: document.getElementById("btn-fit"),
   btnSound: document.getElementById("btn-sound"),
+  btnUpdate: document.getElementById("btn-update"),
   btnCast: document.getElementById("btn-cast"),
   castModal: document.getElementById("cast-modal"),
   castGrid: document.getElementById("cast-grid"),
   btnCloseCast: document.getElementById("btn-close-cast"),
+  updateModal: document.getElementById("update-modal"),
+  updateMeta: document.getElementById("update-meta"),
+  updateNote: document.getElementById("update-note"),
+  updateCommits: document.getElementById("update-commits"),
+  btnCloseUpdate: document.getElementById("btn-close-update"),
+  btnCancelUpdate: document.getElementById("btn-cancel-update"),
+  btnRecheckUpdate: document.getElementById("btn-recheck-update"),
+  btnApplyUpdate: document.getElementById("btn-apply-update"),
+  updateScreen: document.getElementById("update-screen"),
+  updateScreenVersion: document.getElementById("update-screen-version"),
   btnDrawer: document.getElementById("btn-drawer"),
   btnDispatch: document.getElementById("btn-dispatch"),
   btnRefresh: document.getElementById("btn-refresh"),
@@ -205,6 +216,7 @@ function renderTopbar(snap) {
   if (els.btnDispatch) {
     els.btnDispatch.hidden = state.mode !== "demo" && !snap.rpcConnected;
   }
+  renderUpdatePill(snap.update);
   if (state.mode === "demo") {
     els.metricLink.textContent = "Multiverse simulation";
   } else if (snap.providers) {
@@ -1333,6 +1345,259 @@ els.castModal?.addEventListener("click", (e) => {
 
 els.btnDrawer.addEventListener("click", () => toggleDrawer());
 
+// --- Auto-Updater UI & Live Restart ---
+let latestUpdateInfo = null;
+let updateApplying = false;
+let lastRenderedUpdateKey = "";
+
+function getUpdateRenderKey(info) {
+  if (!info) return "";
+  const commitKey = Array.isArray(info.commits)
+    ? info.commits.map((c) => `${c.hash || ""}:${c.subject || ""}`).join("|")
+    : "";
+  return [
+    info.checkedAt || "",
+    info.status || "",
+    info.branch || "",
+    info.currentCommit || "",
+    info.remoteCommit || "",
+    info.behind || 0,
+    info.canAutoUpdate ? "1" : "0",
+    info.reason || "",
+    commitKey,
+  ].join("\x1f");
+}
+
+function renderUpdatePill(info) {
+  latestUpdateInfo = info || null;
+  if (!els.btnUpdate) return;
+  if (state.mode === "demo" || !info || !info.updateAvailable) {
+    els.btnUpdate.hidden = true;
+    if (els.updateModal && !els.updateModal.hidden && !updateApplying) {
+      closeUpdateModal();
+    }
+    return;
+  }
+  const behind = Number(info.behind) || 1;
+  els.btnUpdate.hidden = false;
+  els.btnUpdate.classList.toggle("warn", !info.canAutoUpdate);
+  els.btnUpdate.textContent = info.canAutoUpdate
+    ? `Update (${behind})`
+    : `Update ready (${behind})`;
+  els.btnUpdate.title = info.canAutoUpdate
+    ? `${behind} new commit(s) available on ${info.upstream || "origin/main"}`
+    : info.reason || "Update available (manual pull required)";
+  if (els.updateModal && !els.updateModal.hidden && !updateApplying) {
+    const nextKey = getUpdateRenderKey(info);
+    if (nextKey !== lastRenderedUpdateKey) {
+      renderUpdateModalContent(info);
+    }
+  }
+}
+
+function renderUpdateModalContent(info) {
+  if (!info || !els.updateMeta || !els.updateNote || !els.updateCommits) return;
+  lastRenderedUpdateKey = getUpdateRenderKey(info);
+  const branch = escapeHtml(info.branch || "main");
+  const cur = escapeHtml(info.currentCommit || "local");
+  const rem = escapeHtml(info.remoteCommit || "latest");
+  const behind = Number(info.behind) || 0;
+  els.updateMeta.innerHTML = `<span>Branch <strong>${branch}</strong></span><span><strong>${cur}</strong> &rarr; <strong>${rem}</strong> (${behind} behind)</span>`;
+
+  if (info.canAutoUpdate) {
+    els.updateNote.className = "update-note";
+    els.updateNote.textContent =
+      "A clean fast-forward update is ready. Citadel will pull the latest changes, restart the local server, and reload automatically.";
+    els.btnApplyUpdate.disabled = false;
+    els.btnApplyUpdate.textContent = "Update & Restart";
+  } else {
+    els.updateNote.className = "update-note warn";
+    els.updateNote.textContent =
+      info.reason || "Update cannot be applied automatically right now.";
+    els.btnApplyUpdate.disabled = true;
+    els.btnApplyUpdate.textContent = "Manual git pull required";
+  }
+
+  const commits = Array.isArray(info.commits) ? info.commits : [];
+  if (commits.length === 0) {
+    els.updateCommits.innerHTML = "";
+  } else {
+    els.updateCommits.innerHTML = commits
+      .map(
+        (c) =>
+          `<li><span class="update-hash">${escapeHtml(c.hash || "")}</span><span>${escapeHtml(c.subject || "")}</span></li>`
+      )
+      .join("");
+  }
+}
+
+function openUpdateModal() {
+  if (!els.updateModal || !latestUpdateInfo) return;
+  renderUpdateModalContent(latestUpdateInfo);
+  els.updateModal.hidden = false;
+  const target =
+    els.btnApplyUpdate && !els.btnApplyUpdate.disabled
+      ? els.btnApplyUpdate
+      : els.btnCloseUpdate;
+  target?.focus();
+}
+
+function closeUpdateModal() {
+  if (!els.updateModal || updateApplying) return;
+  const restore = els.updateModal.contains(document.activeElement);
+  els.updateModal.hidden = true;
+  if (restore && els.btnUpdate && !els.btnUpdate.hidden) {
+    els.btnUpdate.focus();
+  }
+}
+
+function showUpdateScreen(versionText) {
+  if (!els.updateScreen) return;
+  if (els.updateScreenVersion && versionText !== undefined) {
+    els.updateScreenVersion.textContent = versionText;
+  }
+  els.updateScreen.hidden = false;
+}
+
+function hideUpdateScreen() {
+  if (els.updateScreen) els.updateScreen.hidden = true;
+}
+
+async function waitForRestartedServer(previousBootId) {
+  // Release our SSE stream immediately so the old server closes promptly
+  try {
+    state.sse?.close();
+  } catch {
+    // ignore
+  }
+  showUpdateScreen();
+  const deadline = Date.now() + 18000;
+  // Brief pause so the old server begins shutting down first
+  await new Promise((r) => setTimeout(r, 350));
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch("/api/health", {
+        cache: "no-store",
+        signal: AbortSignal.timeout(1200),
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        if (data?.ok) {
+          const restarted = previousBootId
+            ? Boolean(data.bootId && data.bootId !== previousBootId)
+            : data.uptimeSec <= 4;
+          if (restarted) {
+            window.location.reload();
+            return;
+          }
+        }
+      }
+    } catch {
+      // Expected while server restarts
+    }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  window.location.reload();
+}
+
+els.btnUpdate?.addEventListener("click", () => {
+  sfx.playClick();
+  openUpdateModal();
+});
+els.btnCloseUpdate?.addEventListener("click", closeUpdateModal);
+els.btnCancelUpdate?.addEventListener("click", closeUpdateModal);
+els.updateModal?.addEventListener("click", (e) => {
+  if (e.target === els.updateModal) closeUpdateModal();
+});
+
+els.btnRecheckUpdate?.addEventListener("click", async () => {
+  if (updateApplying) return;
+  els.btnRecheckUpdate.disabled = true;
+  els.btnRecheckUpdate.textContent = "Checking...";
+  try {
+    const res = await fetch("/api/update/check", { method: "POST" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    if (data.update) {
+      renderUpdatePill(data.update);
+      if (data.update.updateAvailable) {
+        renderUpdateModalContent(data.update);
+      } else if (data.update.status === "offline") {
+        showToast(data.update.reason || "Unable to reach git remote.", 3600);
+      } else {
+        closeUpdateModal();
+        showToast("Citadel is already up to date.");
+      }
+    }
+  } catch (err) {
+    showToast(`Update check failed: ${err.message}`, 3600);
+  } finally {
+    if (!updateApplying) {
+      els.btnRecheckUpdate.disabled = false;
+    }
+    els.btnRecheckUpdate.textContent = "Check again";
+  }
+});
+
+els.btnApplyUpdate?.addEventListener("click", async () => {
+  if (updateApplying || !latestUpdateInfo?.canAutoUpdate) return;
+  updateApplying = true;
+  els.btnApplyUpdate.disabled = true;
+  els.btnCancelUpdate.disabled = true;
+  els.btnRecheckUpdate.disabled = true;
+  if (els.btnCloseUpdate) els.btnCloseUpdate.disabled = true;
+  els.btnApplyUpdate.textContent = "Updating & restarting...";
+  const branch = latestUpdateInfo.branch || "main";
+  const cur = latestUpdateInfo.currentCommit || "local";
+  const rem = latestUpdateInfo.remoteCommit || "latest";
+  if (els.updateModal) els.updateModal.hidden = true;
+  showUpdateScreen(`${branch} · ${cur} → ${rem}`);
+  try {
+    const res = await fetch("/api/update/apply", { method: "POST" });
+    const data = await res.json().catch(() => ({}));
+    if (data.update) {
+      latestUpdateInfo = data.update;
+    }
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    if (data.updated && data.restarting) {
+      showUpdateScreen(
+        `${branch} · ${data.previousCommit || cur} → ${data.currentCommit || rem}`
+      );
+      await waitForRestartedServer(data.bootId || "");
+      return;
+    }
+    hideUpdateScreen();
+    updateApplying = false;
+    els.btnCancelUpdate.disabled = false;
+    els.btnRecheckUpdate.disabled = false;
+    if (els.btnCloseUpdate) els.btnCloseUpdate.disabled = false;
+    if (data.update) renderUpdatePill(data.update);
+    closeUpdateModal();
+    showToast("Citadel is already up to date.");
+  } catch (err) {
+    hideUpdateScreen();
+    updateApplying = false;
+    els.btnCancelUpdate.disabled = false;
+    els.btnRecheckUpdate.disabled = false;
+    if (els.btnCloseUpdate) els.btnCloseUpdate.disabled = false;
+    if (latestUpdateInfo) {
+      renderUpdatePill(latestUpdateInfo);
+      if (els.updateModal && latestUpdateInfo.updateAvailable) {
+        renderUpdateModalContent(latestUpdateInfo);
+        els.updateModal.hidden = false;
+      }
+    } else {
+      els.btnApplyUpdate.disabled = false;
+      els.btnApplyUpdate.textContent = "Update & Restart";
+    }
+    showToast(`Update failed: ${err.message}`, 4200);
+  }
+});
+
 els.btnRefresh.addEventListener("click", async () => {
   sfx.playClick();
   showToast("Refreshing Citadel portals...");
@@ -1413,6 +1678,10 @@ els.dispatchForm.addEventListener("submit", async (e) => {
 
 // Keyboard shortcuts
 window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && els.updateModal && !els.updateModal.hidden) {
+    closeUpdateModal();
+    return;
+  }
   if (e.key === "Escape" && els.castModal && !els.castModal.hidden) {
     closeCastModal();
     return;
@@ -1425,7 +1694,14 @@ window.addEventListener("keydown", (e) => {
     closeDispatchModal();
     return;
   }
-  if (!els.killModal.hidden || !els.modal.hidden || (els.castModal && !els.castModal.hidden)) return;
+  if (
+    !els.killModal.hidden ||
+    !els.modal.hidden ||
+    (els.castModal && !els.castModal.hidden) ||
+    (els.updateModal && !els.updateModal.hidden)
+  ) {
+    return;
+  }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.target instanceof Element && e.target.matches("input, textarea, select, [contenteditable]")) return;
   if (e.key === " ") {
@@ -1482,8 +1758,12 @@ unsubSpritesReady = onSpritesReady(() => {
   }
 });
 
-if (new URLSearchParams(window.location.search).get("demo") === "1") {
+const startupParams = new URLSearchParams(window.location.search);
+if (startupParams.get("demo") === "1") {
   startDemoMode();
 } else {
   connectLive();
+}
+if (startupParams.get("preview-update") === "1") {
+  showUpdateScreen("main · 3460c92 → a8f4e21");
 }

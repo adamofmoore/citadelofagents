@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Citadel of Agents â€” Zero-Dependency Native Desktop App Launcher
+ * Citadel of Agents - Zero-Dependency Native Desktop App Launcher
  *
  * Opens Citadel of Agents in a chromeless standalone desktop window (Chrome/Edge/Brave --app mode)
  * with its own app profile & taskbar icon, while keeping http://127.0.0.1:4242 accessible in any
@@ -8,8 +8,9 @@
  *
  * Lifecycle:
  * - Reuses an already-running local Citadel server if /api/health responds (and leaves it running on exit).
- * - Otherwise silently starts server.mjs, waits for /api/health, and cleanly shuts it down when the
- *   standalone app window closes.
+ * - Otherwise checks for a clean fast-forward git update (bounded 3.5s, opt-out via CITADEL_AUTO_UPDATE=0),
+ *   silently starts server.mjs under supervision (supporting live in-app Update & Restart), and cleanly
+ *   shuts it down when the standalone app window closes.
  */
 
 import { execFileSync, spawn } from "node:child_process";
@@ -18,6 +19,7 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { autoUpdateIfClean, RESTART_EXIT_CODE } from "./updater.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -564,8 +566,72 @@ async function main() {
   let serverExited = false;
   let serverSpawnError = null;
   let serverDetachedForHandoff = false;
+  let shuttingDown = false;
+  let restartTimer = null;
+
+  const MAX_RESTARTS_IN_WINDOW = 5;
+  const RESTART_WINDOW_MS = 60_000;
+  const restartTimestamps = [];
+
+  const spawnSupervisedServer = (isRestart = false) => {
+    serverExited = false;
+    serverSpawnError = null;
+    const proc = spawn(process.execPath, [path.join(__dirname, "server.mjs")], {
+      cwd: __dirname,
+      env: {
+        ...process.env,
+        CITADEL_HOST: "127.0.0.1",
+        CITADEL_PORT: String(PORT),
+        CITADEL_SUPERVISED: "1",
+        CITADEL_SUPERVISOR_PID: String(process.pid),
+        ...(isRestart ? { CITADEL_RESTART_RETRY: "1" } : {}),
+      },
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    serverProc = proc;
+
+    proc.on("error", (err) => {
+      if (serverProc !== proc) return;
+      serverSpawnError = err;
+      serverExited = true;
+    });
+    proc.on("exit", (code) => {
+      if (serverProc !== proc) return;
+      serverExited = true;
+      // Clean in-app "Update & Restart" requested by server.mjs
+      if (code === RESTART_EXIT_CODE && !shuttingDown && !serverDetachedForHandoff) {
+        const now = Date.now();
+        while (restartTimestamps.length > 0 && now - restartTimestamps[0] > RESTART_WINDOW_MS) {
+          restartTimestamps.shift();
+        }
+        if (restartTimestamps.length >= MAX_RESTARTS_IN_WINDOW) {
+          console.error(
+            `[citadel-app] Aborting auto-restart: server restarted ${MAX_RESTARTS_IN_WINDOW} times within ${RESTART_WINDOW_MS / 1000}s.`
+          );
+          return;
+        }
+        restartTimestamps.push(now);
+        const backoffMs = Math.min(2000, 120 * restartTimestamps.length);
+        if (restartTimer) clearTimeout(restartTimer);
+        restartTimer = setTimeout(() => {
+          restartTimer = null;
+          if (!shuttingDown && !serverDetachedForHandoff) {
+            spawnSupervisedServer(true);
+          }
+        }, backoffMs);
+      }
+    });
+    return proc;
+  };
 
   const cleanupServer = () => {
+    shuttingDown = true;
+    if (restartTimer) {
+      clearTimeout(restartTimer);
+      restartTimer = null;
+    }
     if (serverDetachedForHandoff) return;
     if (serverProc && !serverExited && !serverProc.killed && serverProc.exitCode === null) {
       try {
@@ -579,6 +645,10 @@ async function main() {
 
   const handoffServer = () => {
     serverDetachedForHandoff = true;
+    if (restartTimer) {
+      clearTimeout(restartTimer);
+      restartTimer = null;
+    }
     if (serverProc) {
       serverProc.unref();
     }
@@ -599,27 +669,10 @@ async function main() {
     const alreadyRunning = await isServerHealthy();
     if (alreadyRunning) return;
 
-    serverExited = false;
-    serverSpawnError = null;
-    serverProc = spawn(process.execPath, [path.join(__dirname, "server.mjs")], {
-      cwd: __dirname,
-      env: {
-        ...process.env,
-        CITADEL_HOST: "127.0.0.1",
-        CITADEL_PORT: String(PORT),
-      },
-      detached: true,
-      stdio: "ignore",
-      windowsHide: true,
-    });
+    // Fast, bounded silent update before booting server (skipped if offline, dirty, or disabled)
+    await autoUpdateIfClean(__dirname, { timeoutMs: 3500 });
 
-    serverProc.on("error", (err) => {
-      serverSpawnError = err;
-      serverExited = true;
-    });
-    serverProc.on("exit", () => {
-      serverExited = true;
-    });
+    spawnSupervisedServer(false);
 
     const ready = await waitForServer(10000, () => serverExited || Boolean(serverSpawnError));
     if (!ready) {
@@ -649,7 +702,6 @@ async function main() {
 
     const browser = findChromiumBrowser();
     if (!browser) {
-      // No Chromium browser installed; open default browser and keep server detached if we started it
       openFallbackDefaultBrowser(`${BASE_URL}/`);
       handoffServer();
       detachSignals();
@@ -690,8 +742,6 @@ async function main() {
       appFinished = true;
       const elapsed = Date.now() - appStartedAt;
       if (elapsed < 2500) {
-        // Exit code 0 within 2.5s indicates Chromium handed off to an already-open profile window.
-        // Non-zero exit within 2.5s indicates Chromium failed to launch; fall back to default browser.
         if (code !== 0 && code !== null) {
           openFallbackDefaultBrowser(`${BASE_URL}/`);
         }

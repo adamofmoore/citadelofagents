@@ -23,6 +23,7 @@
 - **Safe Idle Session Cleanup** — Archive/dismiss or permanently delete idle sessions across Gemini, Codex, and Claude (with live active-state guards so running agents can never be accidentally terminated).
 - **Portal Gun Dispatch** — Launch new Antigravity conversations directly from the HUD without leaving the Citadel floorplan (shown automatically when connected to Antigravity `ConversationService`).
 - **Standalone Desktop App & Browser Modes** — Run as a chromeless native Desktop app (with custom portal icon on Windows, macOS, and Linux, or via browser PWA install) while staying open at `http://127.0.0.1:4242` in any regular browser tab.
+- **Built-In Safe Auto-Updater** — Automatically fast-forwards clean git checkouts on Desktop app launch and polls `origin/main` in the background with a one-click **Update & Restart** pill in the HUD (never overwrites uncommitted local edits or diverged branches).
 - **Zero External Dependencies** — Pure Node.js (`>= 22.5`, built-in `http`, `fs`, `node:sqlite`) and vanilla HTML5 Canvas 2D + Web Audio synth SFX.
 
 ---
@@ -102,6 +103,8 @@ All environment variables are optional and default to standard local paths:
 | `CITADEL_CODEX_DIR` | `~/.codex` | Local Codex state/history SQLite directory |
 | `CITADEL_CLAUDE_DIR` | `~/.claude` | Local Claude Code sessions directory |
 | `CITADEL_STATE_FILE` | `~/.citadel-agents-state.json` | Local persistence file for dismissed/archived agent state |
+| `CITADEL_AUTO_UPDATE` | `1` | Set to `0` to disable background update checks & startup auto-update |
+| `CITADEL_UPDATE_CHECK_MIN` | `30` | Interval in minutes (5–1440) between background update checks |
 
 ---
 
@@ -128,8 +131,10 @@ citadelofagents/
 ├── server.mjs           # Local HTTP/SSE server & Antigravity RPC/transcript scanner
 ├── providers.mjs        # Multi-provider discovery & lifecycle actions (Codex, Claude)
 ├── codex.mjs            # Read-only SQLite live turn telemetry for Codex
+├── updater.mjs          # Zero-dependency safe git auto-updater (fast-forward only)
 ├── codex.test.mjs       # Unit tests for Codex live turn detection
 ├── providers.test.mjs   # Unit tests for multi-provider discovery & cleanup guards
+├── updater.test.mjs     # Unit tests for git update checks, safety guards, & fast-forward apply
 ├── start.ps1            # Windows PowerShell launcher
 ├── start.sh             # macOS/Linux launcher
 ├── launch-app.mjs       # Zero-dependency chromeless desktop app launcher
@@ -157,7 +162,7 @@ citadelofagents/
 ```bash
 npm test
 # or directly:
-node --test codex.test.mjs providers.test.mjs
+node --test codex.test.mjs providers.test.mjs updater.test.mjs
 ```
 
 ---

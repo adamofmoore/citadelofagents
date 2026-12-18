@@ -15,7 +15,7 @@
       href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=rm-cel-3" />
+    <link rel="stylesheet" href="/styles.css?v=rm-cel-7" />
   </head>
   <body>
     <header class="topbar">
@@ -65,6 +65,7 @@
           <button type="button" class="segmented-item" data-filter="meeseeks" aria-pressed="false">Meeseeks</button>
         </div>
 
+        <button type="button" class="btn-update" id="btn-update" hidden>Update</button>
         <button type="button" class="icon-toggle" id="btn-cast" aria-pressed="false">Cast</button>
         <button type="button" class="icon-toggle" id="btn-sound" aria-pressed="false">SFX muted</button>
         <button type="button" class="icon-toggle" id="btn-drawer" aria-pressed="true">Panel</button>
@@ -171,6 +172,99 @@
       </div>
     </div>
 
-    <script type="module" src="/app.js?v=rm-cel-4"></script>
+    <div class="modal-backdrop" id="update-modal" hidden>
+      <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="update-heading">
+        <div class="modal-head">
+          <h2 class="modal-title" id="update-heading">Citadel Update Ready</h2>
+          <button type="button" class="dock-action" id="btn-close-update" aria-label="Close">Close</button>
+        </div>
+        <div class="update-meta" id="update-meta"></div>
+        <p class="update-note" id="update-note"></p>
+        <ul class="update-commits" id="update-commits"></ul>
+        <div class="modal-footer">
+          <button type="button" class="action-link" id="btn-recheck-update">Check again</button>
+          <button type="button" class="action-link" id="btn-cancel-update">Later</button>
+          <button type="button" class="btn-primary" id="btn-apply-update">Update &amp; Restart</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="update-screen" id="update-screen" role="status" aria-live="polite" hidden>
+      <div class="update-screen-card">
+        <div class="update-scene">
+          <div class="update-speech-bubble">
+            <span class="update-speech-text">We're updating Morty!</span>
+          </div>
+          <div class="update-stage">
+            <img
+              class="update-rick-hero"
+              src="/sprites/rick_updating.webp?v=rm-cel-1"
+              alt="Rick Sanchez aiming his Portal Gun"
+              width="290"
+              height="355"
+            />
+            <div class="update-portal-wrap" aria-hidden="true">
+              <svg class="update-portal-svg" viewBox="0 0 220 280">
+                <defs>
+                  <radialGradient id="upg" cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" stop-color="#faffd6" />
+                    <stop offset="28%" stop-color="#b6ff4d" />
+                    <stop offset="62%" stop-color="#3cd942" />
+                    <stop offset="92%" stop-color="#118038" />
+                    <stop offset="100%" stop-color="#0b4f24" />
+                  </radialGradient>
+                </defs>
+                <ellipse cx="110" cy="140" rx="94" ry="126" fill="#39d353" opacity="0.22" />
+                <path
+                  class="update-portal-blob"
+                  d="M110 18 C150 14, 186 42, 198 86 C210 132, 204 190, 176 230 C148 266, 92 272, 54 242 C18 214, 10 154, 22 102 C34 52, 70 22, 110 18 Z"
+                  fill="url(#upg)"
+                  stroke="#0a3b1c"
+                  stroke-width="4"
+                />
+                <g class="update-portal-swirl">
+                  <path
+                    d="M66 106 C80 62, 138 56, 162 96 C182 132, 168 188, 128 206 C88 224, 52 194, 54 150 C56 116, 86 92, 118 98 C142 102, 152 130, 140 152 C128 172, 102 174, 92 156"
+                    fill="none"
+                    stroke="#0b5c29"
+                    stroke-width="8"
+                    stroke-linecap="round"
+                  />
+                  <path
+                    d="M84 74 C118 62, 158 84, 166 126"
+                    fill="none"
+                    stroke="#ecffb8"
+                    stroke-width="6"
+                    stroke-linecap="round"
+                    opacity="0.82"
+                  />
+                  <path
+                    d="M148 196 C114 214, 72 194, 66 154"
+                    fill="none"
+                    stroke="#ecffb8"
+                    stroke-width="5.5"
+                    stroke-linecap="round"
+                    opacity="0.78"
+                  />
+                </g>
+                <ellipse cx="110" cy="140" rx="22" ry="30" fill="#faffd6" opacity="0.92" />
+                <circle class="portal-drop d1" cx="28" cy="56" r="7" fill="#78f542" />
+                <circle class="portal-drop d2" cx="196" cy="48" r="5.5" fill="#b6ff4d" />
+                <circle class="portal-drop d3" cx="200" cy="226" r="6.5" fill="#4de644" />
+                <circle class="portal-drop d4" cx="26" cy="232" r="5" fill="#78f542" />
+              </svg>
+            </div>
+          </div>
+        </div>
+        <div class="update-screen-footer">
+          <div class="update-screen-version" id="update-screen-version">Dimension C-137</div>
+          <div class="update-progress-track" aria-hidden="true">
+            <div class="update-progress-bar"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/app.js?v=rm-cel-7"></script>
   </body>
 </html>

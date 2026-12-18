@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Citadel of Agents — Local Rick & Morty Antigravity Orchestrator Server
+ * Citadel of Agents â€” Local Rick & Morty Antigravity Orchestrator Server
  *
  * Streams live Antigravity conversations, subagents (Mr. Meeseeks), tool calls,
  * focus states, and task step checklists over SSE + JSON REST.
@@ -8,10 +8,18 @@
  */
 
 import http from "node:http";
+import crypto from "node:crypto";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
+import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import {
+  checkForUpdates,
+  applyUpdate,
+  isAutoUpdateEnabled,
+  RESTART_EXIT_CODE,
+} from "./updater.mjs";
 import {
   CODEX_DIR,
   CLAUDE_DIR,
@@ -69,6 +77,17 @@ const HEAD_BYTES = 8 * 1024;
 const FAST_POLL_MS = 1800;
 const RPC_POLL_MS = 12000;
 const KIDS_POLL_MS = 25000;
+const RAW_UPDATE_MIN = Number(process.env.CITADEL_UPDATE_CHECK_MIN || 30);
+const UPDATE_CHECK_MS =
+  (Number.isFinite(RAW_UPDATE_MIN) && RAW_UPDATE_MIN >= 5 && RAW_UPDATE_MIN <= 1440
+    ? RAW_UPDATE_MIN
+    : 30) *
+  60 *
+  1000;
+const IS_SUPERVISED = process.env.CITADEL_SUPERVISED === "1";
+const SUPERVISOR_PID = Number(process.env.CITADEL_SUPERVISOR_PID || 0);
+const RESTART_RETRY = process.env.CITADEL_RESTART_RETRY === "1";
+const SERVER_BOOT_ID = crypto.randomUUID();
 const RAW_IDLE_HOURS = Number(process.env.CITADEL_IDLE_HOURS || 12);
 const IDLE_MAX_AGE_MS =
   (Number.isFinite(RAW_IDLE_HOURS) && RAW_IDLE_HOURS >= 1 && RAW_IDLE_HOURS <= 168
@@ -124,6 +143,28 @@ let pollPromise = null;
 let pollPending = false;
 let fastPollTimer = null;
 let rpcPollTimer = null;
+let updatePollTimer = null;
+let updateStartupTimer = null;
+let updateCheckPromise = null;
+let updateApplyInFlight = false;
+let serverRestarting = false;
+let latestUpdateState = {
+  supported: false,
+  enabled: isAutoUpdateEnabled(),
+  status: isAutoUpdateEnabled() ? "checking" : "disabled",
+  branch: null,
+  upstream: null,
+  currentCommit: null,
+  remoteCommit: null,
+  ahead: 0,
+  behind: 0,
+  dirty: false,
+  updateAvailable: false,
+  canAutoUpdate: false,
+  reason: null,
+  commits: [],
+  checkedAt: null,
+};
 
 async function rpcCall(method, body = {}) {
   if (!LS_ADDRESS || !CSRF_TOKEN) {
@@ -844,6 +885,7 @@ async function buildSnapshot() {
   return {
     serverTime: new Date(now).toISOString(),
     dimension: "C-137",
+    update: latestUpdateState,
     rpcConnected: rpcCache.connected,
     rpcLastSyncAt: rpcCache.lastSyncAt,
     rpcError: rpcCache.lastError,
@@ -937,6 +979,115 @@ function triggerRefresh() {
     .catch((err) => console.error("[citadel] refresh error:", err.message));
 }
 
+function isProcessAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === "EPERM";
+  }
+}
+
+async function refreshUpdateStatus(force = false) {
+  if (serverRestarting || updateApplyInFlight) return latestUpdateState;
+  if (updateCheckPromise) return await updateCheckPromise;
+  if (!force && !isAutoUpdateEnabled()) {
+    latestUpdateState = {
+      ...latestUpdateState,
+      enabled: false,
+      status: "disabled",
+      updateAvailable: false,
+      canAutoUpdate: false,
+    };
+    return latestUpdateState;
+  }
+  updateCheckPromise = (async () => {
+    try {
+      latestUpdateState = await checkForUpdates(__dirname, {
+        timeoutMs: 12000,
+        fetch: true,
+        ignoreDisabled: force,
+      });
+      if (latestSnapshot && !serverRestarting) {
+        broadcastSnapshot({ ...latestSnapshot, update: latestUpdateState });
+      }
+      return latestUpdateState;
+    } catch (err) {
+      console.error("[citadel] update check error:", err.message);
+      return latestUpdateState;
+    } finally {
+      updateCheckPromise = null;
+    }
+  })();
+  return await updateCheckPromise;
+}
+
+let restartScheduled = false;
+function scheduleServerRestart() {
+  if (restartScheduled) return;
+  restartScheduled = true;
+  serverRestarting = true;
+  if (fastPollTimer) { clearInterval(fastPollTimer); fastPollTimer = null; }
+  if (rpcPollTimer) { clearInterval(rpcPollTimer); rpcPollTimer = null; }
+  if (updatePollTimer) { clearInterval(updatePollTimer); updatePollTimer = null; }
+  if (updateStartupTimer) { clearTimeout(updateStartupTimer); updateStartupTimer = null; }
+
+  setTimeout(() => {
+    for (const client of Array.from(sseClients)) {
+      client.cleanup();
+    }
+    let finished = false;
+    let forceTimer = null;
+    const finishExit = () => {
+      if (finished) return;
+      finished = true;
+      if (forceTimer) {
+        clearTimeout(forceTimer);
+        forceTimer = null;
+      }
+      const hasLiveSupervisor =
+        IS_SUPERVISED && (!SUPERVISOR_PID || isProcessAlive(SUPERVISOR_PID));
+      if (hasLiveSupervisor) {
+        process.exit(RESTART_EXIT_CODE);
+      } else {
+        try {
+          const childEnv = {
+            ...process.env,
+            CITADEL_HOST: HOST,
+            CITADEL_PORT: String(PORT),
+            CITADEL_RESTART_RETRY: "1",
+          };
+          delete childEnv.CITADEL_SUPERVISED;
+          delete childEnv.CITADEL_SUPERVISOR_PID;
+          const child = spawn(process.execPath, [__filename], {
+            cwd: __dirname,
+            env: childEnv,
+            detached: true,
+            stdio: "ignore",
+            windowsHide: true,
+          });
+          child.unref();
+        } catch (err) {
+          console.error("[citadel] Failed to respawn server:", err.message);
+        }
+        process.exit(0);
+      }
+    };
+    server.close(finishExit);
+    if (typeof server.closeIdleConnections === "function") {
+      server.closeIdleConnections();
+    }
+    forceTimer = setTimeout(() => {
+      if (typeof server.closeAllConnections === "function") {
+        server.closeAllConnections();
+      }
+      finishExit();
+    }, 1500);
+    forceTimer.unref();
+  }, 160);
+}
+
 function createHttpError(statusCode, message) {
   const err = new Error(message);
   err.statusCode = statusCode;
@@ -1024,12 +1175,13 @@ async function readJsonBody(req) {
   return parsed;
 }
 
-function sendJson(res, statusCode, data) {
+function sendJson(res, statusCode, data, extraHeaders = null) {
   const body = JSON.stringify(data);
   res.writeHead(statusCode, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
+    ...(extraHeaders || {}),
   });
   res.end(body);
 }
@@ -1147,11 +1299,11 @@ async function archiveIdleAgent(agent) {
   if (agent.provider === "claude") {
     return await archiveClaudeSession(rawId);
   }
-  // Default: Antigravity / Gemini — live TOCTOU check before mutating
+  // Default: Antigravity / Gemini â€” live TOCTOU check before mutating
   if (await isAntigravityAgentRunning(rawId)) {
     throw createHttpError(
       409,
-      "Cannot archive an active agent — wait until it is idle."
+      "Cannot archive an active agent â€” wait until it is idle."
     );
   }
   if (rpcCache.connected) {
@@ -1177,11 +1329,11 @@ async function deleteIdleAgent(agent) {
   if (agent.provider === "claude") {
     return await deleteClaudeSession(rawId);
   }
-  // Default: Antigravity / Gemini — live TOCTOU check before deleting
+  // Default: Antigravity / Gemini â€” live TOCTOU check before deleting
   if (await isAntigravityAgentRunning(rawId)) {
     throw createHttpError(
       409,
-      "Cannot delete an active agent — wait until it is idle."
+      "Cannot delete an active agent â€” wait until it is idle."
     );
   }
   if (!rpcCache.connected) {
@@ -1221,9 +1373,11 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && pathname === "/api/health") {
       return sendJson(res, 200, {
         ok: true,
+        bootId: SERVER_BOOT_ID,
         port: PORT,
         codex: latestSnapshot?.codex || null,
         providers: latestSnapshot?.providers || null,
+        update: latestUpdateState,
         rpcConnected: rpcCache.connected,
         rpcError: rpcCache.lastError,
         brainDir: BRAIN_DIR,
@@ -1311,6 +1465,83 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 202, { ok: true, refreshing: true });
     }
 
+    if (req.method === "POST" && pathname === "/api/update/check") {
+      const state = await refreshUpdateStatus(true);
+      return sendJson(res, 200, { ok: true, update: state });
+    }
+
+    if (req.method === "POST" && pathname === "/api/update/apply") {
+      if (serverRestarting || updateApplyInFlight) {
+        return sendJson(res, 409, {
+          ok: false,
+          error: serverRestarting
+            ? "Server is restarting"
+            : "An update is already in progress",
+        });
+      }
+      updateApplyInFlight = true;
+      try {
+        if (updateCheckPromise) {
+          await updateCheckPromise.catch(() => {});
+        }
+        const result = await applyUpdate(__dirname, {
+          timeoutMs: 15000,
+          fetch: true,
+          ignoreDisabled: true,
+        });
+        if (result.state) {
+          latestUpdateState = result.state;
+        }
+        if (!result.ok) {
+          if (latestSnapshot) {
+            broadcastSnapshot({ ...latestSnapshot, update: latestUpdateState });
+          }
+          return sendJson(res, 409, {
+            ok: false,
+            error: result.error || "Unable to apply update",
+            update: latestUpdateState,
+          });
+        }
+        if (!result.updated) {
+          if (latestSnapshot) {
+            broadcastSnapshot({ ...latestSnapshot, update: latestUpdateState });
+          }
+          return sendJson(res, 200, {
+            ok: true,
+            updated: false,
+            restarting: false,
+            currentCommit: result.currentCommit,
+            update: latestUpdateState,
+          });
+        }
+        serverRestarting = true;
+        console.log(
+          `[citadel] Updated ${result.previousCommit} -> ${result.currentCommit} (${result.commitsApplied} commit(s)). Restarting...`
+        );
+        sendJson(
+          res,
+          200,
+          {
+            ok: true,
+            updated: true,
+            restarting: true,
+            bootId: SERVER_BOOT_ID,
+            previousCommit: result.previousCommit,
+            currentCommit: result.currentCommit,
+            commitsApplied: result.commitsApplied,
+            update: latestUpdateState,
+          },
+          { Connection: "close" }
+        );
+        scheduleServerRestart();
+        return;
+      } finally {
+        if (!serverRestarting) {
+          updateApplyInFlight = false;
+        }
+      }
+    }
+
     if (req.method === "POST" && pathname === "/api/conversations") {
       try {
         const body = await readJsonBody(req);
@@ -1392,7 +1623,7 @@ const server = http.createServer(async (req, res) => {
         if (agent.isRunning || agent.runState === "RUN_STATE_CANCELLING") {
           throw createHttpError(
             409,
-            "Cannot kill an active agent — wait until it is idle."
+            "Cannot kill an active agent â€” wait until it is idle."
           );
         }
 
@@ -1497,34 +1728,76 @@ const server = http.createServer(async (req, res) => {
 function shutdown() {
   if (fastPollTimer) clearInterval(fastPollTimer);
   if (rpcPollTimer) clearInterval(rpcPollTimer);
+  if (updatePollTimer) clearInterval(updatePollTimer);
+  if (updateStartupTimer) clearTimeout(updateStartupTimer);
   for (const client of Array.from(sseClients)) {
     client.cleanup();
   }
   server.close(() => process.exit(0));
-  setTimeout(() => process.exit(0), 2000).unref();
+  if (typeof server.closeIdleConnections === "function") {
+    server.closeIdleConnections();
+  }
+  setTimeout(() => {
+    if (typeof server.closeAllConnections === "function") {
+      server.closeAllConnections();
+    }
+    process.exit(0);
+  }, 2000).unref();
 }
 
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
+
+function listenWithRetry(retriesLeft) {
+  return new Promise((resolve, reject) => {
+    const onError = (err) => {
+      server.off("listening", onListening);
+      if (err?.code === "EADDRINUSE" && retriesLeft > 0) {
+        setTimeout(() => {
+          listenWithRetry(retriesLeft - 1).then(resolve, reject);
+        }, 200);
+      } else {
+        reject(err);
+      }
+    };
+    const onListening = () => {
+      server.off("error", onError);
+      resolve();
+    };
+    server.once("error", onError);
+    server.once("listening", onListening);
+    server.listen(PORT, HOST);
+  });
+}
 
 // Boot sequence
 async function start() {
   await loadDismissedState();
   // Build initial snapshot immediately so first page load never waits 5s on RPC
   await pollFast();
-  server.listen(PORT, HOST, () => {
-    console.log(
-      `[citadel] Citadel of Agents listening on http://${HOST}:${PORT}`
-    );
-    console.log(
-      `[citadel] Gemini: ${BRAIN_DIR} (${LS_ADDRESS ? LS_ADDRESS : "disk-only"}) | Codex: ${CODEX_DIR} | Claude: ${CLAUDE_DIR}`
-    );
-  });
+  await listenWithRetry(RESTART_RETRY ? 25 : 0);
+  console.log(
+    `[citadel] Citadel of Agents listening on http://${HOST}:${PORT}`
+  );
+  console.log(
+    `[citadel] Gemini: ${BRAIN_DIR} (${LS_ADDRESS ? LS_ADDRESS : "disk-only"}) | Codex: ${CODEX_DIR} | Claude: ${CLAUDE_DIR}`
+  );
 
   // Kick off background RPC sync immediately, then on intervals
   triggerRefresh();
   fastPollTimer = setInterval(pollFast, FAST_POLL_MS);
   rpcPollTimer = setInterval(triggerRefresh, RPC_POLL_MS);
+
+  if (isAutoUpdateEnabled()) {
+    updateStartupTimer = setTimeout(() => {
+      updateStartupTimer = null;
+      refreshUpdateStatus(false);
+    }, 4000);
+    updatePollTimer = setInterval(() => refreshUpdateStatus(false), UPDATE_CHECK_MS);
+  }
 }
 
-start();
+start().catch((err) => {
+  console.error("[citadel] Failed to start server:", err?.message || err);
+  process.exit(1);
+});
