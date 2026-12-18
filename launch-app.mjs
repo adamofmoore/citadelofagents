@@ -238,6 +238,202 @@ export function buildBrowserLaunchCommand(
   };
 }
 
+export function parseSingletonLockPid(linkTarget) {
+  if (typeof linkTarget !== "string") return null;
+  const match = /-(\d+)$/.exec(linkTarget.trim());
+  if (!match) return null;
+  const pid = Number(match[1]);
+  return Number.isSafeInteger(pid) && pid > 0 ? pid : null;
+}
+
+export function commandMatchesProfileDir(commandLine, profileDir) {
+  if (typeof commandLine !== "string" || !profileDir) return false;
+  const flag = `--user-data-dir=${profileDir}`;
+  let idx = commandLine.indexOf(flag);
+  while (idx !== -1) {
+    const before = idx === 0 ? " " : commandLine[idx - 1];
+    const after = commandLine[idx + flag.length];
+    if (/\s/.test(before) && (after === undefined || /\s/.test(after))) {
+      return true;
+    }
+    idx = commandLine.indexOf(flag, idx + 1);
+  }
+  return false;
+}
+
+function psUtf8Env() {
+  const env = { ...process.env, LC_CTYPE: "UTF-8" };
+  delete env.LC_ALL;
+  return env;
+}
+
+function readProcessCommand(pid) {
+  try {
+    const psBin = isExecutableFile("/bin/ps") ? "/bin/ps" : "ps";
+    return execFileSync(psBin, ["-ww", "-p", String(pid), "-o", "command="], {
+      encoding: "utf8",
+      env: psUtf8Env(),
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return "";
+  }
+}
+
+function findRunningMacProfileInstance(profileDir) {
+  const lockPath = path.join(profileDir, "SingletonLock");
+  let linkTarget;
+  let lockAgeMs = Infinity;
+  try {
+    linkTarget = fs.readlinkSync(lockPath);
+    const st = fs.lstatSync(lockPath);
+    lockAgeMs = Math.max(0, Date.now() - st.mtimeMs);
+  } catch {
+    return null;
+  }
+  const pid = parseSingletonLockPid(linkTarget);
+  if (!pid) return null;
+  try {
+    const psBin = isExecutableFile("/bin/ps") ? "/bin/ps" : "ps";
+    const line = execFileSync(psBin, ["-ww", "-p", String(pid), "-o", "ppid=,command="], {
+      encoding: "utf8",
+      env: psUtf8Env(),
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    const match = /^(\d+)\s+(.+)$/.exec(line);
+    if (!match) return null;
+    const ppid = Number(match[1]);
+    const cmd = match[2];
+    if (!commandMatchesProfileDir(cmd, profileDir)) return null;
+    return { pid, ppid: Number.isSafeInteger(ppid) && ppid > 1 ? ppid : null, lockAgeMs };
+  } catch {
+    return null;
+  }
+}
+
+const MAC_FOCUS_WINDOW_JXA = `
+ObjC.import("AppKit");
+ObjC.import("CoreGraphics");
+function isObjCNil(obj) {
+  return !obj || (typeof obj.isNil === "function" && obj.isNil());
+}
+function run(argv) {
+  const pid = Number(argv[0]);
+  if (!Number.isInteger(pid) || pid <= 0) return "none";
+  const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
+  if (isObjCNil(app) || app.terminated) return "none";
+  const raw = $.CGWindowListCopyWindowInfo($.kCGWindowListOptionAll, $.kCGNullWindowID);
+  const arrObj = raw ? ObjC.castRefToObject(raw) : null;
+  const list = isObjCNil(arrObj) ? [] : ObjC.deepUnwrap(arrObj) || [];
+  const hasWindow = list.some(function (w) {
+    if (w.kCGWindowOwnerPID !== pid || w.kCGWindowLayer !== 0) return false;
+    const b = w.kCGWindowBounds;
+    return Boolean(b && b.Width >= 200 && b.Height >= 120);
+  });
+  if (!hasWindow) return "no-window";
+  if (app.hidden) app.unhide;
+  const ok = app.activateWithOptions(
+    $.NSApplicationActivateAllWindows | $.NSApplicationActivateIgnoringOtherApps
+  );
+  return ok ? "focused" : "none";
+}
+`;
+
+function focusMacWindowByPid(pid) {
+  try {
+    const osascriptBin = isExecutableFile("/usr/bin/osascript")
+      ? "/usr/bin/osascript"
+      : "osascript";
+    const out = execFileSync(
+      osascriptBin,
+      ["-l", "JavaScript", "-e", MAC_FOCUS_WINDOW_JXA, String(pid)],
+      {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 4000,
+      }
+    ).trim();
+    if (out === "focused" || out === "no-window") return out;
+    return "none";
+  } catch {
+    return "none";
+  }
+}
+
+function isPidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === "EPERM";
+  }
+}
+
+async function waitForPidExit(pid, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (!isPidAlive(pid)) return true;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return !isPidAlive(pid);
+}
+
+async function defaultTerminateAndWait(pid, ppid = null, timeoutMs = 2000) {
+  const parentIsLauncher =
+    ppid && ppid !== process.pid && readProcessCommand(ppid).includes("launch-app.mjs");
+  try {
+    process.kill(pid, "SIGTERM");
+  } catch {
+    return;
+  }
+  const exited = await waitForPidExit(pid, timeoutMs);
+  if (!exited) {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // ignore
+    }
+    await waitForPidExit(pid, 500);
+  }
+  if (parentIsLauncher) {
+    await waitForPidExit(ppid, 800);
+  }
+}
+
+export async function tryFocusExistingMacApp(
+  profileDir,
+  {
+    platform = process.platform,
+    findInstance = findRunningMacProfileInstance,
+    focusPid = focusMacWindowByPid,
+    terminateAndWait = defaultTerminateAndWait,
+    sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+    bootGraceMs = 3000,
+  } = {}
+) {
+  if (platform !== "darwin") return "launch";
+  const existing = findInstance(profileDir);
+  if (!existing) return "launch";
+
+  let status = focusPid(existing.pid);
+  if (status === "focused") return "focused";
+
+  if (status === "no-window" && existing.lockAgeMs < bootGraceMs) {
+    for (let i = 0; i < 10; i++) {
+      await sleep(150);
+      status = focusPid(existing.pid);
+      if (status === "focused") return "focused";
+      if (status === "none") return "launch";
+    }
+  }
+
+  if (status === "no-window") {
+    await terminateAndWait(existing.pid, existing.ppid ?? null);
+    return "terminated";
+  }
+  return "launch";
+}
+
 function openFallbackDefaultBrowser(url) {
   let child;
   if (process.platform === "win32") {
@@ -293,44 +489,57 @@ async function main() {
   process.on("SIGINT", onSignal);
   process.on("SIGTERM", onSignal);
 
-  try {
+  const ensureServer = async () => {
     const alreadyRunning = await isServerHealthy();
+    if (alreadyRunning) return;
 
-    if (!alreadyRunning) {
-      serverProc = spawn(process.execPath, [path.join(__dirname, "server.mjs")], {
-        cwd: __dirname,
-        env: {
-          ...process.env,
-          CITADEL_HOST: "127.0.0.1",
-          CITADEL_PORT: String(PORT),
-        },
-        detached: true,
-        stdio: "ignore",
-        windowsHide: true,
-      });
+    serverExited = false;
+    serverSpawnError = null;
+    serverProc = spawn(process.execPath, [path.join(__dirname, "server.mjs")], {
+      cwd: __dirname,
+      env: {
+        ...process.env,
+        CITADEL_HOST: "127.0.0.1",
+        CITADEL_PORT: String(PORT),
+      },
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+    });
 
-      serverProc.on("error", (err) => {
-        serverSpawnError = err;
-        serverExited = true;
-      });
-      serverProc.on("exit", () => {
-        serverExited = true;
-      });
+    serverProc.on("error", (err) => {
+      serverSpawnError = err;
+      serverExited = true;
+    });
+    serverProc.on("exit", () => {
+      serverExited = true;
+    });
 
-      const ready = await waitForServer(10000, () => serverExited || Boolean(serverSpawnError));
-      if (!ready) {
-        cleanupServer();
-        const reason = serverSpawnError ? ` (${serverSpawnError.message})` : "";
-        console.error(`[citadel-app] Server failed to start on ${BASE_URL}${reason}`);
-        process.exit(1);
-      }
-
-      // If our spawned server exited (e.g. rapid double-click race) while another Citadel
-      // server is now healthy on BASE_URL, do not treat the dead handle as ours.
-      if (serverExited) {
-        serverProc = null;
-      }
+    const ready = await waitForServer(10000, () => serverExited || Boolean(serverSpawnError));
+    if (!ready) {
+      cleanupServer();
+      const reason = serverSpawnError ? ` (${serverSpawnError.message})` : "";
+      console.error(`[citadel-app] Server failed to start on ${BASE_URL}${reason}`);
+      process.exit(1);
     }
+
+    // If our spawned server exited (e.g. rapid double-click race) while another Citadel
+    // server is now healthy on BASE_URL, do not treat the dead handle as ours.
+    if (serverExited) {
+      serverProc = null;
+    }
+  };
+
+  try {
+    const existingStatus = await tryFocusExistingMacApp(PROFILE_DIR);
+    if (existingStatus === "focused") {
+      await ensureServer();
+      handoffServer();
+      detachSignals();
+      return;
+    }
+
+    await ensureServer();
 
     const browser = findChromiumBrowser();
     if (!browser) {
@@ -342,6 +551,7 @@ async function main() {
     }
 
     await fsp.mkdir(PROFILE_DIR, { recursive: true });
+
     const browserArgs = [
       `--app=${BASE_URL}/`,
       `--user-data-dir=${PROFILE_DIR}`,

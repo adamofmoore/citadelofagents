@@ -5,8 +5,11 @@ import { join } from "node:path";
 import test from "node:test";
 import {
   buildBrowserLaunchCommand,
+  commandMatchesProfileDir,
   hasMacArm64Slice,
   isDirectEntrypoint,
+  parseSingletonLockPid,
+  tryFocusExistingMacApp,
 } from "./launch-app.mjs";
 
 const CPU_TYPE_X86_64 = 0x01000007;
@@ -118,4 +121,119 @@ test("isDirectEntrypoint matches case-insensitively on win32", () => {
     isDirectEntrypoint("/tmp/launch-app.mjs", "/tmp/other.mjs", "darwin"),
     false
   );
+});
+
+test("parseSingletonLockPid and commandMatchesProfileDir validate Chrome profile processes", () => {
+  assert.equal(parseSingletonLockPid("MacBook-Pro.local-45649"), 45649);
+  assert.equal(parseSingletonLockPid("my-host-name-1234"), 1234);
+  assert.equal(parseSingletonLockPid("invalid-lock"), null);
+  assert.equal(parseSingletonLockPid(""), null);
+
+  const profile = "/Users/adam/.citadel-agents-app-profile";
+  assert.equal(
+    commandMatchesProfileDir(
+      `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --app=http://127.0.0.1:4242/ --user-data-dir=${profile} --no-first-run`,
+      profile
+    ),
+    true
+  );
+  assert.equal(
+    commandMatchesProfileDir(
+      `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir=${profile}-4343`,
+      profile
+    ),
+    false
+  );
+
+  const spacedProfile = "/Users/Adam Moore/.citadel-agents-app-profile";
+  assert.equal(
+    commandMatchesProfileDir(
+      `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir=${spacedProfile} --no-first-run`,
+      spacedProfile
+    ),
+    true
+  );
+});
+
+test("tryFocusExistingMacApp focuses an existing window and skips non-darwin platforms", async () => {
+  const calls = [];
+  const res = await tryFocusExistingMacApp("/Users/adam/.citadel-agents-app-profile", {
+    platform: "darwin",
+    findInstance: () => ({ pid: 45649, ppid: 45640, lockAgeMs: 10000 }),
+    focusPid: (pid) => {
+      calls.push(["focus", pid]);
+      return "focused";
+    },
+    terminateAndWait: async (pid) => {
+      calls.push(["terminate", pid]);
+    },
+  });
+  assert.equal(res, "focused");
+  assert.deepEqual(calls, [["focus", 45649]]);
+
+  let findCalled = false;
+  for (const platform of ["win32", "linux"]) {
+    const nonMac = await tryFocusExistingMacApp("/Users/adam/.citadel-agents-app-profile", {
+      platform,
+      findInstance: () => {
+        findCalled = true;
+        return { pid: 123, ppid: null, lockAgeMs: 10000 };
+      },
+    });
+    assert.equal(nonMac, "launch");
+  }
+  assert.equal(findCalled, false);
+
+  const noneTerminates = [];
+  const noneRes = await tryFocusExistingMacApp("/Users/adam/.citadel-agents-app-profile", {
+    platform: "darwin",
+    findInstance: () => ({ pid: 45649, ppid: 45640, lockAgeMs: 10000 }),
+    focusPid: () => "none",
+    terminateAndWait: async (pid) => {
+      noneTerminates.push(pid);
+    },
+  });
+  assert.equal(noneRes, "launch");
+  assert.deepEqual(noneTerminates, []);
+});
+
+test("tryFocusExistingMacApp terminates orphaned 0-window Chrome, respects boot grace, and recovers on grace exhaustion", async () => {
+  const orphanCalls = [];
+  const orphanRes = await tryFocusExistingMacApp("/Users/adam/.citadel-agents-app-profile", {
+    platform: "darwin",
+    findInstance: () => ({ pid: 45649, ppid: 45640, lockAgeMs: 10000 }),
+    focusPid: () => "no-window",
+    terminateAndWait: async (pid, ppid) => {
+      orphanCalls.push([pid, ppid]);
+    },
+  });
+  assert.equal(orphanRes, "terminated");
+  assert.deepEqual(orphanCalls, [[45649, 45640]]);
+
+  let attempts = 0;
+  const bootTerminates = [];
+  const bootRes = await tryFocusExistingMacApp("/Users/adam/.citadel-agents-app-profile", {
+    platform: "darwin",
+    findInstance: () => ({ pid: 45649, ppid: 45640, lockAgeMs: 200 }),
+    focusPid: () => (++attempts >= 2 ? "focused" : "no-window"),
+    terminateAndWait: async (pid) => {
+      bootTerminates.push(pid);
+    },
+    sleep: async () => {},
+  });
+  assert.equal(bootRes, "focused");
+  assert.deepEqual(bootTerminates, []);
+
+  const exhaustedTerminates = [];
+  const exhaustedRes = await tryFocusExistingMacApp("/Users/adam/.citadel-agents-app-profile", {
+    platform: "darwin",
+    findInstance: () => ({ pid: 45649, ppid: 45640, lockAgeMs: 200 }),
+    focusPid: () => "no-window",
+    terminateAndWait: async (pid, ppid) => {
+      exhaustedTerminates.push([pid, ppid]);
+    },
+    sleep: async () => {},
+  });
+  assert.equal(exhaustedRes, "terminated");
+  assert.deepEqual(exhaustedTerminates, [[45649, 45640]]);
 });
