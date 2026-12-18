@@ -2,9 +2,11 @@
 /**
  * Citadel of Agents - Zero-Dependency Native Desktop App Launcher
  *
- * Opens Citadel of Agents in a chromeless standalone desktop window (Chrome/Edge/Brave --app mode)
- * with its own app profile & taskbar icon, while keeping http://127.0.0.1:4242 accessible in any
- * regular browser tab simultaneously.
+ * Opens Citadel of Agents in a seamless standalone desktop window — preferring the lightweight
+ * Electron shell (native Windows caption buttons & macOS traffic lights integrated directly into
+ * the dark top HUD, with single-instance focus) and automatically falling back to Chrome/Edge
+ * --app mode when Electron is not installed — while keeping http://127.0.0.1:4242 accessible in
+ * any regular browser tab simultaneously.
  *
  * Lifecycle:
  * - Reuses an already-running local Citadel server if /api/health responds (and leaves it running on exit).
@@ -110,6 +112,73 @@ function findInPath(names) {
     }
   }
   return null;
+}
+
+export const ELECTRON_HANDOFF_EXIT_CODE = 76;
+
+export function findElectronBinary(
+  repoRoot = __dirname,
+  {
+    platform = process.platform,
+    env = process.env,
+    checkExecutable = isExecutableFile,
+    readFile = (p) => fs.readFileSync(p, "utf8"),
+  } = {}
+) {
+  if (String(env?.CITADEL_APP_SHELL || "").trim().toLowerCase() === "chrome") {
+    return null;
+  }
+  const electronPkgDir = path.join(repoRoot, "node_modules", "electron");
+  const distDir = path.join(electronPkgDir, "dist");
+  const resolvedDistDir = path.resolve(distDir);
+  const candidates = [];
+  try {
+    const rel = String(readFile(path.join(electronPkgDir, "path.txt")) || "").trim();
+    if (
+      rel &&
+      !rel.includes("\0") &&
+      !/^[A-Za-z]:/.test(rel) &&
+      !path.isAbsolute(rel) &&
+      !rel.split(/[\\/]/).includes("..")
+    ) {
+      const candidate = path.join(distDir, rel);
+      const relFromDist = path.relative(resolvedDistDir, path.resolve(candidate));
+      if (relFromDist && !relFromDist.startsWith("..") && !path.isAbsolute(relFromDist)) {
+        candidates.push(candidate);
+      }
+    }
+  } catch {
+    // ignore missing path.txt
+  }
+  if (platform === "win32") {
+    candidates.push(path.join(distDir, "electron.exe"));
+  } else if (platform === "darwin") {
+    candidates.push(path.join(distDir, "Electron.app", "Contents", "MacOS", "Electron"));
+  } else {
+    candidates.push(path.join(distDir, "electron"));
+  }
+  for (const candidate of candidates) {
+    if (checkExecutable(candidate)) return candidate;
+  }
+  return null;
+}
+
+export function buildElectronEnv(baseEnv, { appUrl, port, profileDir }) {
+  const env = {
+    ...baseEnv,
+    CITADEL_APP_URL: appUrl,
+    CITADEL_PORT: String(port),
+    CITADEL_PROFILE_DIR: profileDir,
+    CITADEL_LAUNCHER_HANDOFF: "1",
+  };
+  // Prevent parent IDE/Electron terminals from forcing Electron into headless Node mode
+  // (case-insensitive sweep handles Windows mixed-case keys copied into a plain object)
+  for (const key of Object.keys(env)) {
+    if (key.toUpperCase() === "ELECTRON_RUN_AS_NODE") {
+      delete env[key];
+    }
+  }
+  return env;
 }
 
 function findChromiumBrowser() {
@@ -689,7 +758,7 @@ async function main() {
     }
   };
 
-  try {
+  const launchChromiumApp = async () => {
     const existingStatus = await tryFocusExistingMacApp(PROFILE_DIR);
     if (existingStatus === "focused") {
       await ensureServer();
@@ -752,6 +821,67 @@ async function main() {
       cleanupServer();
       detachSignals();
     });
+  };
+
+  try {
+    const electronEntry = path.join(__dirname, "desktop", "main.mjs");
+    const electronBin = fs.existsSync(electronEntry) ? findElectronBinary(__dirname) : null;
+
+    if (electronBin) {
+      await ensureServer();
+      await fsp.mkdir(PROFILE_DIR, { recursive: true });
+
+      const launchCmd = buildBrowserLaunchCommand(electronBin, [electronEntry]);
+      const appStartedAt = Date.now();
+      let appFinished = false;
+      const appProc = spawn(launchCmd.command, launchCmd.args, {
+        cwd: __dirname,
+        env: buildElectronEnv(process.env, {
+          appUrl: `${BASE_URL}/`,
+          port: PORT,
+          profileDir: PROFILE_DIR,
+        }),
+        stdio: "ignore",
+        windowsHide: false,
+      });
+
+      appProc.on("error", () => {
+        if (appFinished) return;
+        appFinished = true;
+        launchChromiumApp().catch((err) => {
+          cleanupServer();
+          detachSignals();
+          console.error("[citadel-app] Fallback launch error:", err?.message || err);
+          process.exit(1);
+        });
+      });
+
+      appProc.on("exit", (code) => {
+        if (appFinished) return;
+        appFinished = true;
+        if (code === ELECTRON_HANDOFF_EXIT_CODE) {
+          // Second instance focused the live Electron window; leave server running
+          handoffServer();
+          detachSignals();
+          return;
+        }
+        const elapsed = Date.now() - appStartedAt;
+        if (elapsed < 2500 && code !== 0 && code !== null) {
+          launchChromiumApp().catch((err) => {
+            cleanupServer();
+            detachSignals();
+            console.error("[citadel-app] Fallback launch error:", err?.message || err);
+            process.exit(1);
+          });
+          return;
+        }
+        cleanupServer();
+        detachSignals();
+      });
+      return;
+    }
+
+    await launchChromiumApp();
   } catch (err) {
     cleanupServer();
     detachSignals();

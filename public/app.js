@@ -1737,6 +1737,78 @@ window.addEventListener("resize", () => {
 });
 
 let unsubSpritesReady = null;
+let unsubDesktopFullscreen = null;
+let wcoGeometryHandler = null;
+let wcoSyncRaf = 0;
+
+function initSeamlessDesktopChrome() {
+  const root = document.documentElement;
+  const desktop = window.citadelDesktop;
+  if (desktop?.isElectron) {
+    root.classList.add("desktop-seamless");
+    if (desktop.platform === "darwin" || desktop.platform === "win32" || desktop.platform === "linux") {
+      root.classList.add(`desktop-${desktop.platform}`);
+    }
+    if (typeof desktop.onFullscreenChange === "function") {
+      unsubDesktopFullscreen = desktop.onFullscreenChange((isFullscreen) => {
+        root.classList.toggle("desktop-fullscreen", Boolean(isFullscreen));
+      });
+    }
+  }
+
+  const wco = navigator.windowControlsOverlay;
+  if (!wco) return;
+
+  let lastVisible = null;
+  let lastLeftInset = null;
+  let lastRightInset = null;
+
+  const syncWco = () => {
+    wcoSyncRaf = 0;
+    const visible = Boolean(wco.visible);
+    if (visible !== lastVisible) {
+      lastVisible = visible;
+      root.classList.toggle("wco-active", visible);
+    }
+    if (!visible) {
+      if (lastLeftInset !== null) {
+        lastLeftInset = null;
+        root.style.removeProperty("--wco-left-inset");
+      }
+      if (lastRightInset !== null) {
+        lastRightInset = null;
+        root.style.removeProperty("--wco-right-inset");
+      }
+      return;
+    }
+    const rect = typeof wco.getTitlebarAreaRect === "function" ? wco.getTitlebarAreaRect() : null;
+    if (rect && rect.width > 0) {
+      // Use Math.ceil so fractional DPI scaling (125%/150%/175%) never under-pads caption buttons
+      const leftInset = Math.max(0, Math.ceil(rect.x));
+      const rightInset = Math.max(0, Math.ceil(window.innerWidth - (rect.x + rect.width)));
+      if (leftInset !== lastLeftInset) {
+        lastLeftInset = leftInset;
+        root.style.setProperty("--wco-left-inset", `${leftInset}px`);
+      }
+      if (rightInset !== lastRightInset) {
+        lastRightInset = rightInset;
+        root.style.setProperty("--wco-right-inset", `${rightInset}px`);
+      }
+    }
+  };
+
+  const scheduleSyncWco = () => {
+    if (wcoSyncRaf) return;
+    wcoSyncRaf = window.requestAnimationFrame(syncWco);
+  };
+
+  syncWco();
+  wcoGeometryHandler = scheduleSyncWco;
+  wco.addEventListener?.("geometrychange", scheduleSyncWco);
+  window.addEventListener("resize", scheduleSyncWco);
+}
+
+initSeamlessDesktopChrome();
 
 window.addEventListener("beforeunload", () => {
   clearInterval(watchdog);
@@ -1746,6 +1818,15 @@ window.addEventListener("beforeunload", () => {
   clearTimeout(state.drawerTimer);
   clearTimeout(state.resizeTimer);
   unsubSpritesReady?.();
+  unsubDesktopFullscreen?.();
+  if (wcoSyncRaf) {
+    window.cancelAnimationFrame(wcoSyncRaf);
+    wcoSyncRaf = 0;
+  }
+  if (wcoGeometryHandler) {
+    navigator.windowControlsOverlay?.removeEventListener?.("geometrychange", wcoGeometryHandler);
+    window.removeEventListener("resize", wcoGeometryHandler);
+  }
   world.destroy();
   sfx.destroy();
 });

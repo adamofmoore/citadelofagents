@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "Local 2.5D Rick & Morty orchestrator dashboard for Gemini (Antigravity), Codex, and Claude Code agents.",
   "type": "module",
+  "main": "desktop/main.mjs",
   "private": true,
   "engines": {
     "node": ">=22.5.0"
@@ -10,6 +11,7 @@
   "scripts": {
     "start": "node server.mjs",
     "app": "node launch-app.mjs",
+    "postinstall": "node node_modules/electron/install.js",
     "test": "node --test codex.test.mjs providers.test.mjs launch-app.test.mjs updater.test.mjs"
   },
   "repository": {
@@ -25,5 +27,8 @@
     "claude-code",
     "rick-and-morty"
   ],
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "electron": "^45.8.2"
+  }
 }

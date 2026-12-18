@@ -67,12 +67,12 @@ npm start
 
 Then open **http://127.0.0.1:4242** in your browser.
 
-### Standalone Desktop App (Zero-Dependency)
+### Standalone Desktop App (Seamless Titlebar)
 
-Want to launch Citadel directly from your Desktop in its own chromeless app window (with our custom green portal icon, no browser address bar, and zero Electron bloat)—while still keeping `http://127.0.0.1:4242` open to any normal browser tab?
+Want to launch Citadel directly from your Desktop in a clean native app window where Windows (`— ☐ ✕`) and macOS traffic-light buttons blend seamlessly into the dark top HUD—with native Apple Silicon support, single-instance Dock/taskbar focus, and our custom green portal icon—while still keeping `http://127.0.0.1:4242` open to any normal browser tab?
 
 ```powershell
-# Windows — creates Desktop + Start Menu shortcuts with portal icon:
+# Windows — installs lightweight Electron shell & creates Desktop + Start Menu shortcuts:
 .\install-desktop.ps1
 
 # Or launch the standalone window directly:
@@ -80,9 +80,11 @@ npm run app
 ```
 
 ```bash
-# macOS (creates ~/Desktop/Citadel of Agents.app) / Linux (.desktop shortcut):
+# macOS (creates native arm64/x64 ~/Desktop/Citadel of Agents.app) / Linux (.desktop shortcut):
 ./install-desktop.sh
 ```
+
+> **Browser-Only / Zero-Install Mode:** `npm start` runs purely on Node built-ins with zero `npm install` required. If you run `npm run app` without installing Electron (or set `CITADEL_APP_SHELL=chrome`), the launcher automatically falls back to Chrome/Edge `--app` mode. Browser-installed PWAs also support Window Controls Overlay (`display_override: ["window-controls-overlay"]`).
 
 > **Preview Mode:** Open `http://127.0.0.1:4242/?demo=1` to preview the Citadel with simulated multi-provider agents, portals, and Meeseeks subagents without touching any local sessions.
 
@@ -105,6 +107,7 @@ All environment variables are optional and default to standard local paths:
 | `CITADEL_STATE_FILE` | `~/.citadel-agents-state.json` | Local persistence file for dismissed/archived agent state |
 | `CITADEL_AUTO_UPDATE` | `1` | Set to `0` to disable background update checks & startup auto-update |
 | `CITADEL_UPDATE_CHECK_MIN` | `30` | Interval in minutes (5–1440) between background update checks |
+| `CITADEL_APP_SHELL` | *(auto)* | Set to `chrome` to force Chrome/Edge `--app` fallback instead of Electron |
 
 ---
 
@@ -137,10 +140,14 @@ citadelofagents/
 ├── updater.test.mjs     # Unit tests for git update checks, safety guards, & fast-forward apply
 ├── start.ps1            # Windows PowerShell launcher
 ├── start.sh             # macOS/Linux launcher
-├── launch-app.mjs       # Zero-dependency chromeless desktop app launcher
+├── launch-app.mjs       # Desktop app launcher (Electron seamless shell + Chrome --app fallback)
+├── launch-app.test.mjs  # Unit tests for macOS/Windows launcher, arm64 checks, & Electron shell
 ├── launch-app.vbs       # Windowless Windows shortcut wrapper
 ├── install-desktop.ps1  # Windows Desktop & Start Menu icon installer
 ├── install-desktop.sh   # macOS .app / Linux .desktop icon installer
+├── desktop/
+│   ├── main.mjs         # Lightweight Electron window host (seamless Windows/macOS titlebar)
+│   └── preload.cjs      # Sandboxed preload bridge (platform & fullscreen state only)
 └── public/
     ├── index.html       # HUD layout, modals, and canvas stage
     ├── styles.css       # Dark-mode Citadel theme & responsive inspector drawer

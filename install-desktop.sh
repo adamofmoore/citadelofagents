@@ -61,9 +61,47 @@ if [ "$OS_NAME" = "Darwin" ]; then
   fi
   if [ "$HOST_ARCH" = "arm64" ]; then
     SECONDARY_ARCH="x86_64"
+    ELECTRON_TARGET_ARCH="arm64"
   else
     HOST_ARCH="x86_64"
     SECONDARY_ARCH="arm64"
+    ELECTRON_TARGET_ARCH="x64"
+  fi
+
+  # Ensure lightweight native Electron desktop shell is installed with matching Apple Silicon/Intel arch
+  ELECTRON_MAC_BIN="${SCRIPT_DIR}/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron"
+  NEED_ELECTRON_INSTALL=0
+  if [ ! -x "$ELECTRON_MAC_BIN" ]; then
+    NEED_ELECTRON_INSTALL=1
+  elif [ "$HOST_ARCH" = "arm64" ] && ! (cd "$SCRIPT_DIR" && "$NODE_BIN" --input-type=module -e '
+    import { hasMacArm64Slice } from "./launch-app.mjs";
+    process.exit(hasMacArm64Slice(process.argv[1]) ? 0 : 1);
+  ' -- "$ELECTRON_MAC_BIN") 2>/dev/null; then
+    echo "Detected non-arm64 Electron binary on Apple Silicon; reinstalling native arm64 shell..."
+    rm -rf "${SCRIPT_DIR}/node_modules/electron/dist" "${SCRIPT_DIR}/node_modules/electron/path.txt"
+    NEED_ELECTRON_INSTALL=1
+  fi
+
+  if [ "$NEED_ELECTRON_INSTALL" -eq 1 ]; then
+    NPM_BIN="$(dirname -- "$NODE_BIN")/npm"
+    if [ ! -x "$NPM_BIN" ]; then
+      NPM_BIN="$(command -v npm || true)"
+    fi
+    ELECTRON_INSTALLER="${SCRIPT_DIR}/node_modules/electron/install.js"
+    if [ -n "$NPM_BIN" ]; then
+      echo "Installing lightweight native ${HOST_ARCH} Electron desktop shell for seamless window controls..."
+      if [ ! -f "$ELECTRON_INSTALLER" ]; then
+        (cd "$SCRIPT_DIR" && ELECTRON_INSTALL_ARCH="$ELECTRON_TARGET_ARCH" "$NPM_BIN" install --no-audit --no-fund) || true
+      fi
+      if [ -f "$ELECTRON_INSTALLER" ] && [ ! -x "$ELECTRON_MAC_BIN" ]; then
+        (cd "$SCRIPT_DIR" && ELECTRON_INSTALL_ARCH="$ELECTRON_TARGET_ARCH" "$NODE_BIN" "$ELECTRON_INSTALLER") || true
+      fi
+      if [ ! -x "$ELECTRON_MAC_BIN" ]; then
+        echo "Warning: Electron install did not complete; desktop app will fall back to Chrome --app mode." >&2
+      fi
+    else
+      echo "Warning: npm not found; desktop app will use Chrome --app fallback mode." >&2
+    fi
   fi
 
   printf -v NODE_BIN_Q '%q' "$NODE_BIN"
@@ -224,7 +262,31 @@ EOF
 
   echo "Created macOS Desktop App (${HOST_ARCH}): ${APP_DIR}"
   echo "Double-click 'Citadel of Agents' on your Desktop (or drag it to /Applications)."
+  if [ -d "/Applications/Citadel of Agents.app" ]; then
+    echo "Note: Found an existing /Applications/Citadel of Agents.app — drag the updated Desktop app into /Applications (and re-pin to Dock if needed) to replace the old launcher."
+  fi
 else
+  # Ensure lightweight Electron desktop shell is installed on Linux when npm is available
+  ELECTRON_LINUX_BIN="${SCRIPT_DIR}/node_modules/electron/dist/electron"
+  ELECTRON_INSTALLER="${SCRIPT_DIR}/node_modules/electron/install.js"
+  if [ ! -x "$ELECTRON_LINUX_BIN" ]; then
+    NPM_BIN="$(dirname -- "$NODE_BIN")/npm"
+    if [ ! -x "$NPM_BIN" ]; then
+      NPM_BIN="$(command -v npm || true)"
+    fi
+    if [ -n "$NPM_BIN" ]; then
+      echo "Installing lightweight Electron desktop shell for seamless window controls..."
+      if [ ! -f "$ELECTRON_INSTALLER" ]; then
+        (cd "$SCRIPT_DIR" && "$NPM_BIN" install --no-audit --no-fund) || true
+      fi
+      if [ -f "$ELECTRON_INSTALLER" ] && [ ! -x "$ELECTRON_LINUX_BIN" ]; then
+        (cd "$SCRIPT_DIR" && "$NODE_BIN" "$ELECTRON_INSTALLER") || true
+      fi
+      if [ ! -x "$ELECTRON_LINUX_BIN" ]; then
+        echo "Warning: Electron install did not complete; desktop app will fall back to Chrome --app mode." >&2
+      fi
+    fi
+  fi
   # Freedesktop Desktop Entry Spec escaping (string values & double-quoted Exec arguments)
   desktop_escape_string() {
     "$NODE_BIN" -e '

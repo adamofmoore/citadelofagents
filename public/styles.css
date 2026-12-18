@@ -26,6 +26,9 @@
   --text-sm: 0.8125rem;
 
   --topbar-h: 58px;
+  --topbar-pad-x: 18px;
+  --titlebar-inset-left: 0px;
+  --titlebar-inset-right: 0px;
   --drawer-w: 390px;
 }
 
@@ -61,7 +64,8 @@ textarea {
 /* Single compact top HUD bar */
 .topbar {
   height: var(--topbar-h);
-  padding: 0 18px;
+  padding: 0 calc(var(--topbar-pad-x) + var(--titlebar-inset-right)) 0
+    calc(var(--topbar-pad-x) + var(--titlebar-inset-left));
   background: rgba(11, 17, 27, 0.94);
   border-bottom: 1px solid var(--border);
   display: flex;
@@ -70,6 +74,69 @@ textarea {
   gap: 16px;
   position: relative;
   z-index: 20;
+}
+
+/* Seamless native desktop / PWA Window Controls Overlay integration */
+html.desktop-seamless .topbar,
+html.wco-active .topbar {
+  -webkit-app-region: drag;
+  app-region: drag;
+  user-select: none;
+}
+
+html.desktop-seamless .topbar button,
+html.desktop-seamless .topbar a,
+html.desktop-seamless .topbar input,
+html.desktop-seamless .topbar select,
+html.desktop-seamless .topbar .segmented,
+html.wco-active .topbar button,
+html.wco-active .topbar a,
+html.wco-active .topbar input,
+html.wco-active .topbar select,
+html.wco-active .topbar .segmented {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+html.desktop-darwin:not(.desktop-fullscreen) {
+  --titlebar-inset-left: 76px;
+}
+
+html.desktop-win32:not(.desktop-fullscreen),
+html.desktop-linux:not(.desktop-fullscreen) {
+  --titlebar-inset-right: var(--wco-right-inset, 140px);
+}
+
+html.wco-active:not(.desktop-fullscreen) {
+  --titlebar-inset-left: var(--wco-left-inset, env(titlebar-area-x, 0px));
+  --titlebar-inset-right: var(
+    --wco-right-inset,
+    calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw))
+  );
+}
+
+html.desktop-seamless .update-screen::before,
+html.wco-active .update-screen::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--topbar-h);
+  -webkit-app-region: drag;
+  app-region: drag;
+  pointer-events: none;
+}
+
+/* Keep modal close buttons clear of native Windows/macOS titlebar controls */
+html.desktop-seamless:not(.desktop-fullscreen) .modal-backdrop,
+html.wco-active:not(.desktop-fullscreen) .modal-backdrop {
+  padding-top: calc(var(--topbar-h) + 12px);
+}
+
+html.desktop-seamless:not(.desktop-fullscreen) .modal-panel.modal-cast,
+html.wco-active:not(.desktop-fullscreen) .modal-panel.modal-cast {
+  max-height: calc(100vh - var(--topbar-h) - 30px);
 }
 
 .brand {
@@ -1310,9 +1377,12 @@ textarea {
 
 /* Mobile / narrow screens */
 @media (max-width: 1360px) {
+  :root {
+    --topbar-pad-x: 12px;
+  }
+
   .topbar {
     gap: 10px;
-    padding: 0 12px;
   }
 
   .brand-title {
@@ -1331,6 +1401,25 @@ textarea {
 @media (max-width: 1080px) {
   .topbar-metrics {
     display: none;
+  }
+
+  html.desktop-seamless .topbar-controls,
+  html.wco-active .topbar-controls {
+    gap: 6px;
+  }
+
+  html.desktop-seamless .segmented-item,
+  html.wco-active .segmented-item {
+    padding: 5px 8px;
+  }
+
+  html.desktop-seamless .icon-toggle,
+  html.desktop-seamless .btn-update,
+  html.desktop-seamless .btn-primary,
+  html.wco-active .icon-toggle,
+  html.wco-active .btn-update,
+  html.wco-active .btn-primary {
+    padding: 6px 9px;
   }
 }
 
@@ -1354,8 +1443,11 @@ textarea {
 }
 
 @media (max-width: 720px) {
+  :root {
+    --topbar-pad-x: 10px;
+  }
+
   .topbar {
-    padding: 0 10px;
     gap: 8px;
   }
 

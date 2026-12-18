@@ -14,8 +14,11 @@ import { join } from "node:path";
 import test from "node:test";
 import {
   buildBrowserLaunchCommand,
+  buildElectronEnv,
   clearStaleBrowserSession,
   commandMatchesProfileDir,
+  ELECTRON_HANDOFF_EXIT_CODE,
+  findElectronBinary,
   hasMacArm64Slice,
   isDirectEntrypoint,
   isProfileLockedByLiveBrowser,
@@ -342,4 +345,70 @@ test("isProfileLockedByLiveBrowser fails closed on invalid locks and verifies li
       true
     );
   }
+});
+
+test("findElectronBinary resolves platform binary, honors path.txt, rejects traversal, and supports chrome override", () => {
+  const repo = "/fake/citadel";
+  const macBin = join(repo, "node_modules", "electron", "dist", "Electron.app", "Contents", "MacOS", "Electron");
+  const winBin = join(repo, "node_modules", "electron", "dist", "electron.exe");
+
+  assert.equal(
+    findElectronBinary(repo, {
+      platform: "darwin",
+      env: {},
+      readFile: () => "Electron.app/Contents/MacOS/Electron\n",
+      checkExecutable: (p) => p === macBin,
+    }),
+    macBin
+  );
+
+  for (const maliciousPath of [
+    "../escape.exe",
+    "sub/../../escape.exe",
+    "C:evil.exe",
+    "C:\\Windows\\System32\\cmd.exe",
+    "/usr/bin/sh",
+    "electron.exe\0bad",
+  ]) {
+    assert.equal(
+      findElectronBinary(repo, {
+        platform: "win32",
+        env: {},
+        readFile: () => maliciousPath,
+        checkExecutable: (p) => p === winBin,
+      }),
+      winBin,
+      `should reject malicious path.txt entry: ${JSON.stringify(maliciousPath)}`
+    );
+  }
+
+  assert.equal(
+    findElectronBinary(repo, {
+      platform: "darwin",
+      env: { CITADEL_APP_SHELL: "chrome" },
+      readFile: () => "Electron.app/Contents/MacOS/Electron",
+      checkExecutable: () => true,
+    }),
+    null
+  );
+});
+
+test("buildElectronEnv strips ELECTRON_RUN_AS_NODE case-insensitively and sets Citadel shell env vars", () => {
+  const env = buildElectronEnv(
+    {
+      PATH: "/usr/bin",
+      ELECTRON_RUN_AS_NODE: "1",
+      electron_run_as_node: "1",
+      Electron_Run_As_Node: "1",
+    },
+    { appUrl: "http://127.0.0.1:4242/", port: 4242, profileDir: "/tmp/profile" }
+  );
+  for (const key of Object.keys(env)) {
+    assert.notEqual(key.toUpperCase(), "ELECTRON_RUN_AS_NODE");
+  }
+  assert.equal(env.CITADEL_APP_URL, "http://127.0.0.1:4242/");
+  assert.equal(env.CITADEL_PORT, "4242");
+  assert.equal(env.CITADEL_PROFILE_DIR, "/tmp/profile");
+  assert.equal(env.CITADEL_LAUNCHER_HANDOFF, "1");
+  assert.equal(ELECTRON_HANDOFF_EXIT_CODE, 76);
 });

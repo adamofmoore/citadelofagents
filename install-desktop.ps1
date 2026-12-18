@@ -42,6 +42,40 @@ if (-not (Test-Path -LiteralPath $iconPath)) {
   exit 1
 }
 
+# Install lightweight Electron shell if not already present (for seamless integrated titlebar)
+$electronExe = Join-Path $repoRoot "node_modules\electron\dist\electron.exe"
+$electronInstaller = Join-Path $repoRoot "node_modules\electron\install.js"
+if (-not (Test-Path -LiteralPath $electronExe)) {
+  $npmCmd = Get-Command npm.cmd -CommandType Application -ErrorAction SilentlyContinue
+  if (-not $npmCmd) {
+    $npmCmd = Get-Command npm -ErrorAction SilentlyContinue
+  }
+  if ($npmCmd) {
+    Write-Host "Installing lightweight Electron desktop shell for seamless window controls..." -ForegroundColor Cyan
+    Push-Location $repoRoot
+    $prevEap = $ErrorActionPreference
+    try {
+      $ErrorActionPreference = "Continue"
+      if (-not (Test-Path -LiteralPath $electronInstaller)) {
+        & $npmCmd.Source install --no-audit --no-fund
+      }
+      if ((Test-Path -LiteralPath $electronInstaller) -and (-not (Test-Path -LiteralPath $electronExe))) {
+        & $nodeCmd.Source $electronInstaller
+      }
+      if (-not (Test-Path -LiteralPath $electronExe)) {
+        Write-Warning "Electron binary install did not complete; desktop app will fall back to Chrome/Edge --app mode."
+      }
+    } catch {
+      Write-Warning "Electron install encountered an error ($($_.Exception.Message)); desktop app will fall back to Chrome/Edge --app mode."
+    } finally {
+      $ErrorActionPreference = $prevEap
+      Pop-Location
+    }
+  } else {
+    Write-Warning "npm not found; desktop app will use Chrome/Edge --app fallback mode."
+  }
+}
+
 $winDir = if ($env:WINDIR) { $env:WINDIR } else { $env:SystemRoot }
 $wscriptPath = Join-Path $winDir "System32\wscript.exe"
 if (-not (Test-Path -LiteralPath $wscriptPath)) {

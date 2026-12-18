@@ -4,6 +4,7 @@
   "description": "Local 2.5D Rick & Morty orchestrator dashboard for Gemini, Codex, and Claude Code agents.",
   "start_url": "/",
   "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
   "background_color": "#080c13",
   "theme_color": "#0b111b",
   "icons": [
