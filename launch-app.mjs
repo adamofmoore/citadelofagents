@@ -12,7 +12,7 @@
  *   standalone app window closes.
  */
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
@@ -152,6 +152,92 @@ function findChromiumBrowser() {
   ]);
 }
 
+const CPU_TYPE_ARM64 = 0x0100000c;
+
+export function hasMacArm64Slice(filePath) {
+  if (!filePath) return false;
+  let fd = null;
+  try {
+    fd = fs.openSync(filePath, "r");
+    const buf = Buffer.alloc(4096);
+    const bytesRead = fs.readSync(fd, buf, 0, buf.length, 0);
+    if (bytesRead < 8) return false;
+
+    const magicBE = buf.readUInt32BE(0);
+    if (magicBE === 0xfeedfacf) {
+      return buf.readUInt32BE(4) === CPU_TYPE_ARM64;
+    }
+    if (magicBE === 0xcffaedfe) {
+      return buf.readUInt32LE(4) === CPU_TYPE_ARM64;
+    }
+    if (magicBE === 0xcafebabe || magicBE === 0xcafebabf) {
+      const entrySize = magicBE === 0xcafebabe ? 20 : 32;
+      const maxEntries = Math.floor((bytesRead - 8) / entrySize);
+      const count = Math.min(buf.readUInt32BE(4), maxEntries);
+      for (let i = 0; i < count; i++) {
+        if (buf.readUInt32BE(8 + i * entrySize) === CPU_TYPE_ARM64) {
+          return true;
+        }
+      }
+      return false;
+    }
+    return false;
+  } catch {
+    return false;
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // ignore
+      }
+    }
+  }
+}
+
+let cachedRosettaTranslated = null;
+
+function isMacRosettaTranslated() {
+  if (cachedRosettaTranslated !== null) return cachedRosettaTranslated;
+  try {
+    const sysctlBin = isExecutableFile("/usr/sbin/sysctl") ? "/usr/sbin/sysctl" : "sysctl";
+    const out = execFileSync(sysctlBin, ["-in", "sysctl.proc_translated"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    cachedRosettaTranslated = out.trim() === "1";
+  } catch {
+    cachedRosettaTranslated = false;
+  }
+  return cachedRosettaTranslated;
+}
+
+export function buildBrowserLaunchCommand(
+  browser,
+  browserArgs,
+  {
+    platform = process.platform,
+    arch = process.arch,
+    archBin = "/usr/bin/arch",
+    checkExecutable = isExecutableFile,
+    checkArm64Slice = hasMacArm64Slice,
+    checkRosetta = isMacRosettaTranslated,
+  } = {}
+) {
+  const isAppleSilicon =
+    platform === "darwin" && (arch === "arm64" || (arch === "x64" && checkRosetta()));
+  if (isAppleSilicon && checkExecutable(archBin) && checkArm64Slice(browser)) {
+    return {
+      command: archBin,
+      args: ["-arm64", browser, ...browserArgs],
+    };
+  }
+  return {
+    command: browser,
+    args: browserArgs,
+  };
+}
+
 function openFallbackDefaultBrowser(url) {
   let child;
   if (process.platform === "win32") {
@@ -265,9 +351,10 @@ async function main() {
       "--no-default-browser-check",
     ];
 
+    const launchCmd = buildBrowserLaunchCommand(browser, browserArgs);
     const appStartedAt = Date.now();
     let appFinished = false;
-    const appProc = spawn(browser, browserArgs, {
+    const appProc = spawn(launchCmd.command, launchCmd.args, {
       stdio: "ignore",
       windowsHide: false,
     });
@@ -304,7 +391,34 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error("[citadel-app] Fatal error:", err?.message || err);
-  process.exit(1);
-});
+function normalizePathForCompare(filePath, platform = process.platform) {
+  let resolved;
+  try {
+    resolved =
+      typeof fs.realpathSync.native === "function"
+        ? fs.realpathSync.native(filePath)
+        : fs.realpathSync(filePath);
+  } catch {
+    resolved = path.resolve(filePath);
+  }
+  return platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+export function isDirectEntrypoint(
+  argv1 = process.argv[1],
+  modulePath = __filename,
+  platform = process.platform
+) {
+  if (!argv1) return false;
+  return (
+    normalizePathForCompare(argv1, platform) ===
+    normalizePathForCompare(modulePath, platform)
+  );
+}
+
+if (isDirectEntrypoint()) {
+  main().catch((err) => {
+    console.error("[citadel-app] Fatal error:", err?.message || err);
+    process.exit(1);
+  });
+}

@@ -49,12 +49,30 @@ esac
 if [ "$OS_NAME" = "Darwin" ]; then
   APP_DIR="${HOME}/Desktop/Citadel of Agents.app"
   mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Resources"
+  rm -rf "${APP_DIR}/Contents/_CodeSignature"
+
+  SYSCTL_BIN="/usr/sbin/sysctl"
+  if [ ! -x "$SYSCTL_BIN" ]; then
+    SYSCTL_BIN="$(command -v sysctl || true)"
+  fi
+  HOST_ARCH="$(uname -m)"
+  if [ "$HOST_ARCH" = "x86_64" ] && [ -n "$SYSCTL_BIN" ] && [ "$("$SYSCTL_BIN" -in sysctl.proc_translated 2>/dev/null || echo 0)" = "1" ]; then
+    HOST_ARCH="arm64"
+  fi
+  if [ "$HOST_ARCH" = "arm64" ]; then
+    SECONDARY_ARCH="x86_64"
+  else
+    HOST_ARCH="x86_64"
+    SECONDARY_ARCH="arm64"
+  fi
 
   printf -v NODE_BIN_Q '%q' "$NODE_BIN"
   printf -v NODE_DIR_Q '%q' "$(dirname -- "$NODE_BIN")"
   printf -v LAUNCH_SCRIPT_Q '%q' "$LAUNCH_SCRIPT"
 
-  cat > "${APP_DIR}/Contents/MacOS/citadel-launcher" <<EOF
+  write_launcher_script() {
+    local target="$1"
+    cat > "$target" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
 NODE_BIN=${NODE_BIN_Q}
@@ -70,13 +88,83 @@ if [ -z "\$NODE_BIN" ]; then
 fi
 exec "\$NODE_BIN" "\$LAUNCH_SCRIPT"
 EOF
-  chmod +x "${APP_DIR}/Contents/MacOS/citadel-launcher"
+    chmod +x "$target"
+  }
+
+  # Compile a native Mach-O launcher binary when Xcode Command Line Tools are installed.
+  # A bare shell-script CFBundleExecutable causes LaunchServices on Apple Silicon to
+  # inherit x86_64/Rosetta preference into universal child apps like Google Chrome.
+  NATIVE_STUB_BUILT=0
+  CLANG_CMD=()
+  if xcode-select -p >/dev/null 2>&1; then
+    if command -v xcrun >/dev/null 2>&1; then
+      CLANG_CMD=(xcrun clang)
+    elif [ -x /usr/bin/clang ]; then
+      CLANG_CMD=(/usr/bin/clang)
+    fi
+  fi
+
+  if [ "${#CLANG_CMD[@]}" -gt 0 ]; then
+    LAUNCHER_TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/citadel-launcher.XXXXXX")"
+    trap 'rm -rf "$LAUNCHER_TMP_ROOT"' EXIT
+    trap 'rm -rf "$LAUNCHER_TMP_ROOT"; exit 130' INT
+    trap 'rm -rf "$LAUNCHER_TMP_ROOT"; exit 143' TERM
+    cat > "${LAUNCHER_TMP_ROOT}/launcher.c" <<'EOF'
+#include <limits.h>
+#include <mach-o/dyld.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+int main(void) {
+  uint32_t size = PATH_MAX;
+  char raw_path[PATH_MAX];
+  if (_NSGetExecutablePath(raw_path, &size) != 0) {
+    return 1;
+  }
+  char exe_path[PATH_MAX];
+  if (!realpath(raw_path, exe_path)) {
+    return 1;
+  }
+  char *slash = strrchr(exe_path, '/');
+  if (!slash) return 1;
+  *slash = '\0';
+  slash = strrchr(exe_path, '/');
+  if (!slash) return 1;
+  *slash = '\0';
+  char script_path[PATH_MAX];
+  int n = snprintf(script_path, sizeof(script_path), "%s/Resources/citadel-launcher.sh", exe_path);
+  if (n <= 0 || (size_t)n >= sizeof(script_path)) {
+    return 1;
+  }
+  char *argv[] = { "/bin/bash", script_path, NULL };
+  execv("/bin/bash", argv);
+  return 127;
+}
+EOF
+    if "${CLANG_CMD[@]}" -O2 -arch "$HOST_ARCH" -o "${LAUNCHER_TMP_ROOT}/citadel-launcher" "${LAUNCHER_TMP_ROOT}/launcher.c" 2>/dev/null; then
+      write_launcher_script "${APP_DIR}/Contents/Resources/citadel-launcher.sh"
+      mv -f "${LAUNCHER_TMP_ROOT}/citadel-launcher" "${APP_DIR}/Contents/MacOS/citadel-launcher"
+      chmod +x "${APP_DIR}/Contents/MacOS/citadel-launcher"
+      NATIVE_STUB_BUILT=1
+    fi
+    rm -rf "$LAUNCHER_TMP_ROOT"
+    trap - EXIT INT TERM
+  fi
+
+  if [ "$NATIVE_STUB_BUILT" -eq 0 ]; then
+    rm -f "${APP_DIR}/Contents/Resources/citadel-launcher.sh"
+    write_launcher_script "${APP_DIR}/Contents/MacOS/citadel-launcher"
+  fi
 
   # Build native macOS .icns from public/icon-512.png when sips + iconutil are available
   ICON_SRC="${SCRIPT_DIR}/public/icon-512.png"
   if [ -f "$ICON_SRC" ] && command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
     ICON_TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/citadel-icon.XXXXXX")"
     trap 'rm -rf "$ICON_TMP_ROOT"' EXIT
+    trap 'rm -rf "$ICON_TMP_ROOT"; exit 130' INT
+    trap 'rm -rf "$ICON_TMP_ROOT"; exit 143' TERM
     ICONSET_TMP="${ICON_TMP_ROOT}/AppIcon.iconset"
     mkdir -p "$ICONSET_TMP"
     ICON_OK=1
@@ -91,10 +179,10 @@ EOF
       iconutil -c icns "$ICONSET_TMP" -o "${APP_DIR}/Contents/Resources/AppIcon.icns" || true
     fi
     rm -rf "$ICON_TMP_ROOT"
-    trap - EXIT
+    trap - EXIT INT TERM
   fi
 
-  cat > "${APP_DIR}/Contents/Info.plist" <<'EOF'
+  cat > "${APP_DIR}/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -113,13 +201,28 @@ EOF
   <string>AppIcon</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
+  <key>LSArchitecturePriority</key>
+  <array>
+    <string>${HOST_ARCH}</string>
+    <string>${SECONDARY_ARCH}</string>
+  </array>
   <key>LSUIElement</key>
   <false/>
 </dict>
 </plist>
 EOF
 
-  echo "Created macOS Desktop App: ${APP_DIR}"
+  if [ "$NATIVE_STUB_BUILT" -eq 1 ] && command -v codesign >/dev/null 2>&1; then
+    codesign --force --sign - "${APP_DIR}" >/dev/null 2>&1 || true
+  fi
+
+  touch "${APP_DIR}"
+  LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+  if [ -x "$LSREGISTER" ]; then
+    "$LSREGISTER" -f "${APP_DIR}" >/dev/null 2>&1 || true
+  fi
+
+  echo "Created macOS Desktop App (${HOST_ARCH}): ${APP_DIR}"
   echo "Double-click 'Citadel of Agents' on your Desktop (or drag it to /Applications)."
 else
   # Freedesktop Desktop Entry Spec escaping (string values & double-quoted Exec arguments)
