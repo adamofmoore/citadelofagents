@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node server.mjs",
     "app": "node launch-app.mjs",
-    "test": "node --test codex.test.mjs providers.test.mjs"
+    "test": "node --test codex.test.mjs providers.test.mjs launch-app.test.mjs"
   },
   "repository": {
     "type": "git",
