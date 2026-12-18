@@ -434,6 +434,112 @@ export async function tryFocusExistingMacApp(
   return "launch";
 }
 
+export function isProfileLockedByLiveBrowser(
+  profileDir,
+  {
+    platform = process.platform,
+    checkPidAlive = isPidAlive,
+    readCommand = readProcessCommand,
+  } = {}
+) {
+  if (platform === "win32") {
+    const lockFile = path.join(profileDir, "lockfile");
+    let fd = null;
+    try {
+      fd = fs.openSync(lockFile, "r+");
+      return false;
+    } catch (err) {
+      if (err?.code === "ENOENT") return false;
+      return true;
+    } finally {
+      if (fd !== null) {
+        try {
+          fs.closeSync(fd);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+  const lockPath = path.join(profileDir, "SingletonLock");
+  let target;
+  try {
+    target = fs.readlinkSync(lockPath);
+  } catch (err) {
+    return err?.code !== "ENOENT";
+  }
+  const pid = parseSingletonLockPid(target);
+  if (!pid) return true;
+  if (!checkPidAlive(pid)) return false;
+  const cmd = readCommand(pid);
+  if (!cmd) return true;
+  return commandMatchesProfileDir(cmd, profileDir);
+}
+
+export async function clearStaleBrowserSession(
+  profileDir,
+  {
+    platform = process.platform,
+    isLocked = (dir) => isProfileLockedByLiveBrowser(dir, { platform }),
+    renameFile = fsp.rename,
+  } = {}
+) {
+  if (!profileDir || isLocked(profileDir)) return false;
+
+  const defaultDir = path.join(profileDir, "Default");
+  if (!fs.existsSync(defaultDir)) return false;
+
+  const staleTargets = [
+    path.join(defaultDir, "Sessions"),
+    path.join(defaultDir, "Current Session"),
+    path.join(defaultDir, "Current Tabs"),
+    path.join(defaultDir, "Last Session"),
+    path.join(defaultDir, "Last Tabs"),
+  ];
+  for (const target of staleTargets) {
+    try {
+      await fsp.rm(target, { recursive: true, force: true });
+    } catch {
+      // ignore
+    }
+  }
+
+  const prefsPath = path.join(defaultDir, "Preferences");
+  try {
+    const raw = await fsp.readFile(prefsPath, "utf8");
+    const prefs = JSON.parse(raw);
+    if (prefs && typeof prefs === "object") {
+      if (!prefs.profile || typeof prefs.profile !== "object") {
+        prefs.profile = {};
+      }
+      const hasUncleanExitType = prefs.profile.exit_type !== "Normal";
+      const hasUncleanFlag =
+        "exited_cleanly" in prefs.profile && prefs.profile.exited_cleanly !== true;
+      if (hasUncleanExitType || hasUncleanFlag) {
+        prefs.profile.exit_type = "Normal";
+        if ("exited_cleanly" in prefs.profile) {
+          prefs.profile.exited_cleanly = true;
+        }
+        const tmpPath = `${prefsPath}.citadel-tmp-${process.pid}`;
+        try {
+          await fsp.writeFile(tmpPath, JSON.stringify(prefs), {
+            encoding: "utf8",
+            mode: 0o600,
+          });
+          await renameFile(tmpPath, prefsPath);
+        } catch (writeErr) {
+          await fsp.rm(tmpPath, { force: true }).catch(() => {});
+          throw writeErr;
+        }
+      }
+    }
+  } catch {
+    // Missing or unreadable Preferences is fine on a fresh profile
+  }
+
+  return true;
+}
+
 function openFallbackDefaultBrowser(url) {
   let child;
   if (process.platform === "win32") {
@@ -551,6 +657,7 @@ async function main() {
     }
 
     await fsp.mkdir(PROFILE_DIR, { recursive: true });
+    await clearStaleBrowserSession(PROFILE_DIR);
 
     const browserArgs = [
       `--app=${BASE_URL}/`,
@@ -559,6 +666,7 @@ async function main() {
       "--window-size=1480,920",
       "--no-first-run",
       "--no-default-browser-check",
+      "--disable-session-crashed-bubble",
     ];
 
     const launchCmd = buildBrowserLaunchCommand(browser, browserArgs);
